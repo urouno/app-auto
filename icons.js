@@ -86,19 +86,30 @@ export function serviceIcon(type) {
   return I[hit ? hit[1] : 'wrench'];
 }
 
-/** Silueta lateral de un hatchback compacto (ilustración genérica). */
-export const CAR_SIDE = `<svg class="car-side" viewBox="0 0 320 150" aria-hidden="true">
-  <ellipse class="cs-shadow" cx="160" cy="132" rx="138" ry="9"/>
-  <path class="cs-body" d="M22 108c-3-14 2-24 16-29l42-9c14-21 27-34 48-37l100-3c20 0 31 8 39 23l14 25c10 4 16 12 16 24v8c0 4-3 6-7 6h-23a28 28 0 0 0-55 0H112a28 28 0 0 0-55 0H29c-4 0-7-2-7-6z"/>
-  <path class="cs-glass" d="M90 70l30-31c4-4 8-5 14-5l44-1v37z"/>
-  <path class="cs-glass" d="M186 70V33l44-1c15 0 23 5 29 16l9 22z"/>
-  <path class="cs-line" d="M182 34v66M60 84h214"/>
-  <path class="cs-light-f" d="M28 86c3-6 9-9 18-10l4 8z"/>
-  <path class="cs-light-r" d="M288 66l7 14h-6l-5-14z"/>
-  <path class="cs-handle" d="M150 82h12M214 82h12"/>
-  <g class="cs-wheel"><circle cx="84" cy="116" r="22"/><circle class="cs-rim" cx="84" cy="116" r="12"/><circle class="cs-hub" cx="84" cy="116" r="3.5"/></g>
-  <g class="cs-wheel"><circle cx="242" cy="116" r="22"/><circle class="cs-rim" cx="242" cy="116" r="12"/><circle class="cs-hub" cx="242" cy="116" r="3.5"/></g>
+/** Silueta lateral de un crossover compacto tipo Ignis (rieles, molduras, pilar C con ranuras). */
+export const CAR_SIDE = `<svg class="car-side" viewBox="0 0 300 150" aria-hidden="true">
+  <ellipse class="cs-shadow" cx="150" cy="143" rx="132" ry="7"/>
+  <path class="cs-rail" d="M128 19.5 240 18.5M140 20v-3M228 19v-3"/>
+  <path class="cs-body" d="M24 112c-2-14 0-26 8-30l48-10c12-20 24-40 38-47 4-2 8-3 14-3l106-1c14 0 22 5 26 13l8 36c4 6 6 14 6 26v22c0 4-2 6-6 6h-19a25 25 0 0 0-50 0H97a25 25 0 0 0-50 0H28c-3 0-4-2-4-6z"/>
+  <path class="cs-shine" d="M36 84 80 74c12-20 24-38 40-47l116-3"/>
+  <path class="cs-glass" d="M100 70l22-38c2-3 5-4 9-4l37-1v43z"/>
+  <path class="cs-glass" d="M174 70V27l42-1 6 41z"/>
+  <path class="cs-pillar" d="M233 34l-5 14M241 34l-5 14M249 35l-5 14"/>
+  <path class="cs-line" d="M171 29v89M58 85l212-5"/>
+  <path class="cs-handle" d="M146 89h12M206 88h12"/>
+  <path class="cs-mirror" d="M97 63h10l2 7H99z"/>
+  <path class="cs-clad" d="M41 124a31 31 0 0 1 62 0zM197 124a31 31 0 0 1 62 0zM103 124h94v-6h-94zM24 108h22l6 9H26zM264 110h14v9h-16z"/>
+  <path class="cs-light-f" d="M28 87c3-6 10-9 20-10l4 8-23 6z"/>
+  <path class="cs-light-r" d="M265 36l8 30-5 1-8-29z"/>
+  <g class="cs-wheel"><circle cx="72" cy="121" r="21"/><circle class="cs-rim" cx="72" cy="121" r="12.5"/><circle class="cs-hub" cx="72" cy="121" r="3.5"/></g>
+  <g class="cs-wheel"><circle cx="228" cy="121" r="21"/><circle class="cs-rim" cx="228" cy="121" r="12.5"/><circle class="cs-hub" cx="228" cy="121" r="3.5"/></g>
 </svg>`;
+
+/** Colores de carrocería (opcionales, sólo para las ilustraciones). */
+export const PAINTS = [
+  ['blanco', 'Blanco', '#eef2f5'], ['plata', 'Plata', '#c2cad1'], ['gris', 'Gris', '#6e7781'], ['negro', 'Negro', '#2a2f35'],
+  ['rojo', 'Rojo', '#c8202f'], ['azul', 'Azul', '#2563c9'], ['naranja', 'Naranja', '#ee6a1f'], ['beige', 'Arena', '#d9c7a3'],
+];
 
 /** Vista superior del auto; `st` da el estado de cada llanta (ok/warn/bad/unknown). */
 export function carTop(st = {}) {

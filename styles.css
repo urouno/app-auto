@@ -11,6 +11,7 @@
   --shadow-sm: 0 1px 2px rgb(16 24 40 / .05);
   --shadow: 0 1px 2px rgb(16 24 40 / .04), 0 6px 20px -6px rgb(16 24 40 / .08);
   --shadow-lg: 0 24px 60px -12px rgb(16 24 40 / .28);
+  --cat-1: #0d9488; --cat-2: #6366f1; --cat-3: #f59e0b; --cat-4: #e11d48; --cat-5: #94a3b8;
   --r-sm: 10px; --r: 18px; --r-lg: 24px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --font: "Inter", ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -226,9 +227,13 @@ main { max-width: 760px; margin: 0 auto; padding: 6px 16px 16px; display: grid; 
 
 /* Silueta del auto */
 .cs-shadow { fill: rgb(0 0 0 / .28); }
-.cs-body { fill: var(--car-body); }
-.cs-glass { fill: var(--car-glass); opacity: .92; }
-.cs-line, .cs-handle { fill: none; stroke: var(--car-line); stroke-width: 1.6; stroke-linecap: round; }
+.cs-body { fill: var(--paint, var(--car-body)); transition: fill .4s; }
+.cs-shine { fill: none; stroke: #fff; stroke-opacity: .55; stroke-width: 2; stroke-linecap: round; }
+.cs-glass { fill: var(--car-glass); opacity: .94; }
+.cs-line, .cs-handle { fill: none; stroke: color-mix(in srgb, var(--paint, var(--car-body)) 60%, #3a4650); stroke-width: 1.4; stroke-linecap: round; }
+.cs-pillar { fill: none; stroke: color-mix(in srgb, var(--paint, var(--car-body)) 55%, #1a232b); stroke-width: 2; stroke-linecap: round; }
+.cs-rail { fill: none; stroke: #1a232b; stroke-width: 3; stroke-linecap: round; }
+.cs-clad, .cs-mirror { fill: #1f282f; }
 .cs-light-f { fill: #fef3c7; }
 .cs-light-r { fill: #ef4444; }
 .cs-wheel circle:first-child { fill: #1a232b; }
@@ -297,10 +302,8 @@ a.stat:active { transform: scale(.97); }
 .tire-diagram { display: grid; grid-template: "fl car fr" 1fr "rl car rr" 1fr / 1fr 92px 1fr; gap: 12px 10px; align-items: stretch; }
 .td-car { grid-area: car; display: grid; place-items: center; }
 .car-top { width: 100%; height: auto; max-height: 220px; display: block; overflow: visible; }
-.ct-body { fill: var(--car-body); stroke: var(--car-line); stroke-width: 1.2; }
-:root[data-theme="dark"] .ct-body { fill: #2a3743; stroke: #3c4b59; }
-.ct-roof { fill: var(--car-roof); }
-:root[data-theme="dark"] .ct-roof { fill: #33424f; }
+.ct-body { fill: var(--paint, var(--car-body)); stroke: color-mix(in srgb, var(--paint, var(--car-body)) 70%, #000); stroke-width: 1.2; transition: fill .4s; }
+.ct-roof { fill: color-mix(in srgb, var(--paint, var(--car-body)) 82%, #000); }
 .ct-glass { fill: var(--car-glass); }
 .ct-hood { fill: none; stroke: var(--car-line); stroke-width: 1.2; stroke-linecap: round; opacity: .7; }
 .ct-mirror { fill: var(--car-line); }
@@ -309,7 +312,6 @@ a.stat:active { transform: scale(.97); }
 .ct-tire { fill: var(--c); transition: fill .25s; }
 .ct-tire.ok, .ct-tire.warn, .ct-tire.bad { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--c) 60%, transparent)); }
 .ct-tire.unknown { fill: #3a4650; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme]) .ct-body { fill: #2a3743; stroke: #3c4b59; } :root:not([data-theme]) .ct-roof { fill: #33424f; } }
 
 .tp {
   position: relative; border-radius: 16px; padding: 12px 10px; display: grid; justify-items: center; align-content: center; gap: 2px; text-align: center;
@@ -643,6 +645,35 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .confirm p { color: var(--muted); font-size: .9rem; max-width: 340px; }
 .confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; margin-top: 12px; }
 dialog.sheet.small { width: min(400px, calc(100vw - 24px)); }
+
+/* Color de carrocería */
+.swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.swatch { display: grid; justify-items: center; gap: 4px; cursor: pointer; }
+.swatch input { position: absolute; opacity: 0; pointer-events: none; }
+.swatch span { width: 32px; height: 32px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8, transparent 55%), var(--sw);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15), 0 2px 6px rgb(0 0 0 / .15); transition: transform .15s var(--ease), box-shadow .2s; }
+.swatch small { font-size: .62rem; color: var(--muted); font-weight: 600; }
+.swatch input:checked + span { transform: scale(1.08); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15), 0 0 0 3px var(--surface), 0 0 0 5px var(--brand); }
+.swatch input:checked ~ small { color: var(--brand-text); }
+.swatch input:focus-visible + span { outline: 2.5px solid var(--brand); outline-offset: 4px; }
+.swatch-preview { margin-top: 6px; border-radius: 16px; padding: 10px 24px 4px; background: linear-gradient(160deg, var(--hero-1), var(--hero-2)); }
+.swatch-preview .car-side { width: 100%; max-width: 300px; display: block; margin: 0 auto; }
+.sheet-head, .grabber { touch-action: none; }
+
+/* Ritmo de manejo y gasto por categoría */
+.pace { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; padding: 3px 9px; border-radius: 99px; font-size: .72rem; font-weight: 700;
+  color: #ccfbf1; background: rgb(255 255 255 / .1); border: 1px solid rgb(255 255 255 / .12); }
+.pace .i { width: 14px; height: 14px; }
+.cons-meta .eta dd { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-text); }
+.cons-meta .eta .i { width: 15px; height: 15px; }
+.breakdown { display: grid; gap: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+.stack { display: flex; height: 12px; gap: 3px; border-radius: 99px; overflow: hidden; margin-top: 10px; }
+.stack i { border-radius: 3px; }
+.breakdown ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.breakdown li { display: grid; grid-template-columns: 10px 1fr auto 40px; gap: 10px; align-items: center; font-size: .86rem; }
+.breakdown li > i { width: 10px; height: 10px; border-radius: 3px; }
+.breakdown li b { font-variant-numeric: tabular-nums; }
+.breakdown li small { color: var(--muted); text-align: right; font-weight: 600; }
 
 /* ═════════════════════════ Toast y aviso ═════════════════════════ */
 .toast {

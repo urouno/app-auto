@@ -92,3 +92,12 @@ test('monthlySpend', () => {
   assert.equal(m[2], 750);
   assert.equal(m.reduce((a, b) => a + b), 750);
 });
+
+test('kmRate y projectDate', () => {
+  assert.equal(L.kmRate([{ date: '2026-01-01', km: 1000 }]), null);
+  assert.equal(L.kmRate([{ date: '2026-01-01', km: 1000 }, { date: '2026-01-05', km: 1200 }]), null);
+  assert.equal(L.kmRate([{ date: '2026-03-01', km: 4000 }, { date: '2026-01-01', km: 1000 }, { date: '2026-02-01' }]), 3000 / 59);
+  assert.equal(L.projectDate(400, 40, '2026-11-15'), '2026-11-25');
+  assert.equal(L.projectDate(-5, 40, '2026-11-15'), null);
+  assert.equal(L.projectDate(400, null, '2026-11-15'), null);
+});

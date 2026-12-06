@@ -1,6 +1,6 @@
 import * as L from './logic.js';
 import * as IGNIS from './ignis.js';
-import { I, consIcon, serviceIcon, CAR_SIDE, carTop } from './icons.js';
+import { I, consIcon, serviceIcon, CAR_SIDE, carTop, PAINTS } from './icons.js';
 
 // ───────────────────────── Estado y persistencia ─────────────────────────
 const KEY = 'auto-mantenimiento:v1';
@@ -13,7 +13,7 @@ function normalize(data) {
   for (const v of data.vehicles) {
     v.id ||= uid();
     v.name = String(v.name || 'Vehículo');
-    for (const k of ['tires', 'services', 'consumables']) if (!Array.isArray(v[k])) v[k] = [];
+    for (const k of ['tires', 'services', 'consumables', 'odoLog']) if (!Array.isArray(v[k])) v[k] = [];
   }
   // Datos de la versión genérica (v1): se ajustan una vez a los valores del Ignis.
   if ((data.version || 1) < VERSION && data.vehicles[0]) applyIgnisPreset(data.vehicles[0]);
@@ -56,6 +56,20 @@ function uid() {
 
 let state = load();
 const vehicle = () => state.vehicles[0] || null;
+/** Anota la lectura del odómetro (una por día) para estimar el ritmo de manejo. */
+function logOdo(v, km, date = L.todayISO()) {
+  if (km == null) return;
+  v.odoLog ||= [];
+  const same = v.odoLog.find((p) => p.date === date);
+  if (same) same.km = Math.max(same.km, km);
+  else v.odoLog.push({ date, km });
+  if (v.odoLog.length > 400) v.odoLog.splice(0, v.odoLog.length - 400);
+}
+
+/** km/día estimados con lo que ya hay registrado (servicios y odómetro). */
+const rateOf = (v) => L.kmRate([...v.services.filter((s) => s.status === 'done'), ...(v.odoLog || [])]);
+const paintOf = (v) => PAINTS.find((p) => p[0] === v?.color) || PAINTS[0];
+
 /** Estado sólo de la interfaz (no se guarda). */
 const ui = { consFilter: 'all', animate: true };
 
@@ -92,9 +106,10 @@ function dueText(i) {
 }
 
 /** Lo que más apremia, en corto: "1,350 km", "12 días", "Hoy". */
+let currentRate = null;
 function shortLeft(i) {
   if (i.status === 'unknown') return '—';
-  const kmDays = i.kmLeft != null ? i.kmLeft / 40 : Infinity;
+  const kmDays = i.kmLeft != null ? i.kmLeft / (currentRate || 40) : Infinity;
   const useKm = i.kmLeft != null && (i.daysLeft == null || kmDays < i.daysLeft);
   if (useKm) return km(Math.abs(i.kmLeft));
   if (i.daysLeft === 0) return 'Hoy';
@@ -106,6 +121,13 @@ function dueWhen(i) {
   if (i.dueKm != null) parts.push(`a los ${km(i.dueKm)}`);
   if (i.dueDate) parts.push(`el ${fdate(i.dueDate)}`);
   return parts.join(' o ');
+}
+
+/** "≈ 12 ene 2027" si el vencimiento por km se puede proyectar con el ritmo de manejo. */
+function kmEta(i, today) {
+  if (!currentRate || i.kmLeft == null || i.kmLeft < 0) return '';
+  const eta = L.projectDate(i.kmLeft, currentRate, today);
+  return eta && (!i.dueDate || eta < i.dueDate) ? fdate(eta) : '';
 }
 
 function ago(iso, today) {
@@ -185,7 +207,11 @@ function fieldHTML(f) {
   const val = f.value ?? '';
   let input;
   if (f.type === 'textarea') input = `<textarea ${common} rows="2" placeholder="${esc(f.placeholder || 'Opcional')}">${esc(val)}</textarea>`;
-  else if (f.type === 'stepper') {
+  else if (f.type === 'swatches') {
+    input = `<div class="swatches" role="radiogroup">${PAINTS.map(([key, label, hex]) => `<label class="swatch" title="${label}">
+      <input type="radio" name="${f.name}" value="${key}" ${key === val ? 'checked' : ''}><span style="--sw:${hex}"></span><small>${label}</small></label>`).join('')}</div>
+      <div class="swatch-preview">${CAR_SIDE}</div>`;
+  } else if (f.type === 'stepper') {
     input = `<div class="stepper ${f.status || ''}" ${f.target != null ? `data-target="${f.target}"` : ''}>
       <button type="button" class="step" data-step="-${f.step ?? 1}" aria-label="Menos">${I.minus}</button>
       <input ${common} type="number" inputmode="decimal" min="${f.min ?? 0}" step="${f.step ?? 1}" value="${esc(val)}">
@@ -201,7 +227,7 @@ function fieldHTML(f) {
         data-fill="${id}" data-value="${esc(o)}">${serviceIcon(o)}${esc(o)}</button>`).join('')}</div>`;
     }
   }
-  const tag = f.type === 'stepper' || f.chips ? 'div' : 'label';
+  const tag = f.type === 'stepper' || f.type === 'swatches' || f.chips ? 'div' : 'label';
   return `<${tag} class="field ${f.full || f.type === 'textarea' || f.chips ? 'full' : ''} ${f.area ? `area-${f.area}` : ''}" ${tag === 'label' ? `for="${id}"` : ''}>
     <span class="field-label">${esc(f.label)}</span>${input}${f.hint ? `<small class="hint" data-hint="${f.name}">${f.hint}</small>` : ''}</${tag}>`;
 }
@@ -250,14 +276,14 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
   };
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const missing = fields.find((f) => f.required && !form.elements[f.name].value.trim());
+    const missing = fields.find((f) => f.required && !String(form.elements[f.name].value).trim());
     if (missing) {
       form.elements[missing.name].focus();
       return showError(`Completa: ${missing.label}.`);
     }
     const values = {};
     for (const f of fields) {
-      const raw = form.elements[f.name].value.trim();
+      const raw = String(form.elements[f.name].value ?? '').trim();
       const isNum = f.type === 'number' || f.type === 'stepper';
       values[f.name] = isNum ? (raw === '' || Number.isNaN(Number(raw)) ? null : Number(raw)) : raw;
     }
@@ -290,6 +316,13 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
     form.querySelector(`.tire-form-car .ct-tire:nth-of-type(${['fl', 'fr', 'rl', 'rr'].indexOf(key) + 1})`)
       ?.setAttribute('class', `ct-tire ${L.tireStatus(v, Number(box.dataset.target))}`);
   });
+  form.addEventListener('change', (e) => {
+    if (e.target.type !== 'radio') return;
+    const hex = PAINTS.find((p) => p[0] === e.target.value)?.[2];
+    form.querySelector('.swatch-preview')?.style.setProperty('--paint', hex);
+  });
+  const checked = form.querySelector('.swatches input:checked');
+  if (checked) checked.dispatchEvent(new Event('change', { bubbles: true }));
   form.querySelectorAll('.stepper[data-target] input').forEach((inp) => inp.dispatchEvent(new Event('input', { bubbles: true })));
   form.querySelector('[data-cancel]').addEventListener('click', () => closeSheet());
   form.querySelector('[data-del]')?.addEventListener('click', async () => {
@@ -304,13 +337,51 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
 dlg.addEventListener('click', (e) => {
   if (e.target === dlg) closeSheet();
 });
+
+/** En celular, la hoja se cierra arrastrándola hacia abajo desde la cabecera. */
+(function enableDrag(d) {
+  let y0 = null;
+  let dy = 0;
+  d.addEventListener('pointerdown', (e) => {
+    if (!matchMedia('(max-width: 640px)').matches || !e.target.closest('.grabber, .sheet-head') || e.target.closest('button')) return;
+    y0 = e.clientY;
+    dy = 0;
+    d.style.transition = 'none';
+    d.setPointerCapture?.(e.pointerId);
+  });
+  d.addEventListener('pointermove', (e) => {
+    if (y0 == null) return;
+    dy = Math.max(0, e.clientY - y0);
+    d.style.transform = `translateY(${dy}px)`;
+  });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    d.style.transition = 'transform .25s cubic-bezier(.2, .8, .2, 1)';
+    const reset = () => Object.assign(d.style, { transform: '', transition: '' });
+    if (dy > 110) {
+      d.style.transform = 'translateY(100%)';
+      setTimeout(() => {
+        d.close();
+        reset();
+      }, 230);
+    } else {
+      d.style.transform = '';
+      setTimeout(reset, 260);
+    }
+  };
+  d.addEventListener('pointerup', end);
+  d.addEventListener('pointercancel', end);
+})(dlg);
 dlg.addEventListener('cancel', (e) => {
   e.preventDefault();
   closeSheet();
 });
 
-const bumpOdometer = (v, value) => {
-  if (value != null && value > (v.odometer ?? 0)) v.odometer = value;
+const bumpOdometer = (v, value, date) => {
+  if (value == null) return;
+  if (value > (v.odometer ?? 0)) v.odometer = value;
+  logOdo(v, value, date);
 };
 
 function vehicleForm(v) {
@@ -327,13 +398,18 @@ function vehicleForm(v) {
       { name: 'plate', label: 'Placas', value: v?.plate, placeholder: 'Opcional' },
       { name: 'pressureFront', label: 'Presión delantera (psi)', type: 'stepper', step: 0.5, required: true, value: v?.pressureFront ?? d.pressureFront },
       { name: 'pressureRear', label: 'Presión trasera (psi)', type: 'stepper', step: 0.5, required: true, value: v?.pressureRear ?? d.pressureRear },
+      { name: 'color', label: 'Color de tu Ignis', type: 'swatches', value: v?.color ?? PAINTS[0][0], full: true },
     ],
     onSubmit(values) {
       values.plate = values.plate.toUpperCase();
-      if (v) return void Object.assign(v, values);
-      const nv = { id: uid(), tires: [], services: [], consumables: [] };
+      if (v) {
+        if (values.odometer !== v.odometer) logOdo(v, values.odometer);
+        return void Object.assign(v, values);
+      }
+      const nv = { id: uid(), tires: [], services: [], consumables: [], odoLog: [] };
       applyIgnisPreset(nv);
       state.vehicles = [Object.assign(nv, values)];
+      logOdo(nv, values.odometer);
       location.hash = '#resumen';
     },
   });
@@ -349,6 +425,7 @@ function odometerForm(v) {
     fields: [{ name: 'odometer', label: 'Lectura del odómetro', type: 'number', required: true, value: v.odometer, full: true, big: true, unit: 'km', hint: '&nbsp;' }],
     onSubmit(values) {
       v.odometer = values.odometer;
+      logOdo(v, values.odometer);
     },
     afterOpen(form) {
       const input = form.elements.odometer;
@@ -411,7 +488,7 @@ function serviceDoneForm(v, s, from) {
         delete target.dueDate;
         delete target.dueKm;
       } else v.services.push({ id: uid(), status: 'done', ...values });
-      bumpOdometer(v, values.km);
+      bumpOdometer(v, values.km, values.date);
     },
     onDelete: s && (() => (v.services = v.services.filter((x) => x !== s))),
   });
@@ -481,7 +558,7 @@ function replaceForm(v, c) {
       c.lastDate = values.date;
       c.lastKm = values.km;
       v.services.push({ id: uid(), status: 'done', type: `Reemplazo: ${c.name}`, ...values });
-      bumpOdometer(v, values.km);
+      bumpOdometer(v, values.km, values.date);
     },
   });
 }
@@ -553,7 +630,8 @@ function viewResumen(v, today) {
     <section class="hero">
       <div class="hero-glow" aria-hidden="true"></div>
       <div class="hero-top">
-        <div><p class="eyebrow light">${greeting()}</p><h1>${esc(v.name)}</h1><p class="hero-sub">${MODEL}</p></div>
+        <div><p class="eyebrow light">${greeting()}</p><h1>${esc(v.name)}</h1><p class="hero-sub">${MODEL}</p>
+          ${currentRate ? `<span class="pace">${I.trend}≈ ${nf.format(Math.round(currentRate * 30.4))} km/mes</span>` : ''}</div>
         ${v.plate ? `<span class="plate"><small>MÉX</small>${esc(v.plate)}</span>` : ''}
       </div>
       <div class="hero-mid">
@@ -615,7 +693,7 @@ function viewResumen(v, today) {
         const c = i.kind === 'consumable' ? v.consumables.find((x) => x.id === i.id) : null;
         const wear = c ? L.consumableWear(c, v.odometer, today) : null;
         return `<li>${ring(wear == null ? 0 : 1 - wear, { size: 44, stroke: 4, cls: i.status, inner: i.kind === 'service' ? serviceIcon(i.title) : consIcon(i.title) })}
-          <span class="up-txt"><b>${esc(i.title)}</b><small>${esc(dueWhen(i))}</small></span>
+          <span class="up-txt"><b>${esc(i.title)}</b><small>${esc(kmEta(i, today) ? `≈ ${kmEta(i, today)} · ${dueWhen(i)}` : dueWhen(i))}</small></span>
           <span class="up-left">${shortLeft(i)}</span></li>`;
       }).join('')}</ul></section>` : ''}`;
 }
@@ -659,6 +737,34 @@ function viewLlantas(v, today) {
     </section>`;
 }
 
+const CATEGORIES = [
+  ['motor', 'Motor y aceite', ['aceite', 'agencia', 'filtro', 'bujía', 'anticongelante', 'refrigerante', 'cvt'], 'var(--cat-1)'],
+  ['llantas', 'Llantas', ['llanta', 'alineación', 'balanceo', 'rotación'], 'var(--cat-2)'],
+  ['frenos', 'Frenos y suspensión', ['freno', 'balata', 'pastilla', 'suspensión'], 'var(--cat-3)'],
+  ['tramites', 'Trámites', ['verificación', 'tenencia', 'refrendo', 'seguro', 'placa'], 'var(--cat-4)'],
+  ['cuidado', 'Cuidado y otros', [], 'var(--cat-5)'],
+];
+function categoryOf(type) {
+  const t = String(type || '').toLowerCase();
+  return CATEGORIES.find(([, , keys]) => keys.some((k) => t.includes(k))) || CATEGORIES[CATEGORIES.length - 1];
+}
+
+function spendBreakdown(services, year) {
+  const totals = new Map();
+  for (const s of services) {
+    if (s.status !== 'done' || !s.cost || !s.date.startsWith(year)) continue;
+    const cat = categoryOf(s.type);
+    totals.set(cat, (totals.get(cat) || 0) + s.cost);
+  }
+  const rows = [...totals].sort((a, b) => b[1] - a[1]);
+  const total = rows.reduce((a, [, n]) => a + n, 0);
+  if (!total) return '';
+  return `<div class="breakdown">
+    <div class="stack" role="img" aria-label="Gasto por categoría">${rows.map(([c, n]) => `<i style="flex:${n};background:${c[3]}"></i>`).join('')}</div>
+    <ul>${rows.map(([c, n]) => `<li><i style="background:${c[3]}"></i><span>${c[1]}</span><b>${moneyShort(n)}</b><small>${Math.round((n / total) * 100)}%</small></li>`).join('')}</ul>
+  </div>`;
+}
+
 function viewBitacora(v, today) {
   const scheduled = L.dueItems(v, today).filter((i) => i.kind === 'service');
   const done = v.services.filter((s) => s.status === 'done').reverse().sort((a, b) => b.date.localeCompare(a.date));
@@ -683,6 +789,7 @@ function viewBitacora(v, today) {
         ${months.map((m, i) => `<div class="bar-col ${i === curMonth ? 'current' : ''} ${i > curMonth ? 'future' : ''}" title="${money(m)}">
           <span class="bar-fill" style="--h:${m ? Math.max(6, (m / max) * 100) : 0}%"></span><small>${MONTHS[i]}</small></div>`).join('')}
       </div>
+      ${spendBreakdown(v.services, year)}
     </section>
 
     <section class="card">
@@ -751,6 +858,7 @@ function viewConsumibles(v, today) {
         <dl class="cons-meta">
           <div><dt>Intervalo</dt><dd>${esc(every)}</dd></div>
           <div><dt>${unknown ? 'Último' : 'Próximo'}</dt><dd>${unknown ? 'Sin registro' : esc(dueWhen(i).replace(/^a los /, '').replace(/^el /, ''))}</dd></div>
+          ${kmEta(i, today) ? `<div class="full eta"><dt>Estimado a tu ritmo</dt><dd>${I.trend}≈ ${kmEta(i, today)}</dd></div>` : ''}
           ${lastTxt ? `<div class="full"><dt>Último cambio</dt><dd>${esc(lastTxt)}</dd></div>` : ''}
         </dl>
         ${c.notes ? `<p class="cons-notes">${esc(c.notes)}</p>` : ''}
@@ -883,16 +991,33 @@ function countUp(el) {
   requestAnimationFrame(step);
 }
 
+let paintTimer;
+/** En la bienvenida, el auto va mostrando los colores disponibles. */
+function cyclePaint(el) {
+  clearInterval(paintTimer);
+  if (!el || reduceMotion()) return;
+  let i = 0;
+  paintTimer = setInterval(() => {
+    if (!el.isConnected) return clearInterval(paintTimer);
+    i = (i + 1) % PAINTS.length;
+    el.style.setProperty('--paint', PAINTS[i][2]);
+  }, 2200);
+}
+
 function render() {
   const v = vehicle();
   const today = L.todayISO();
   const warn = saveFailed ? `<p class="banner">${I.alert}No se pudo guardar en este navegador (almacenamiento bloqueado o lleno). Exporta un respaldo.</p>` : '';
   document.body.classList.toggle('onboarding', !v);
   if (!v) {
+    document.documentElement.style.removeProperty('--paint');
     nav.innerHTML = '';
     app.innerHTML = warn + viewWelcome();
+    cyclePaint(app.querySelector('.welcome-art'));
     return;
   }
+  currentRate = rateOf(v);
+  document.documentElement.style.setProperty('--paint', paintOf(v)[2]);
   const tab = currentTab();
   const pending = alertList(v, today).length;
   nav.innerHTML = TABS.map(([id, label, icon]) => `<a href="#${id}" ${id === tab[0] ? 'aria-current="page"' : ''}>

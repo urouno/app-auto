@@ -143,3 +143,26 @@ export function monthlySpend(services, year) {
   }
   return months;
 }
+
+/**
+ * Km recorridos por día estimados a partir de puntos {date, km} (servicios realizados y
+ * actualizaciones del odómetro). Requiere al menos 14 días entre el primer y el último punto.
+ */
+export function kmRate(points) {
+  const pts = (points || []).filter((p) => p && p.date && p.km != null).sort((a, b) => a.date.localeCompare(b.date));
+  if (pts.length < 2) return null;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const days = daysBetween(first.date, last.date);
+  if (days < 14) return null;
+  const rate = (last.km - first.km) / days;
+  return rate > 0 ? rate : null;
+}
+
+/** Fecha estimada en que se llegará a `kmLeft` con `rate` km/día. */
+export function projectDate(kmLeft, rate, today) {
+  if (kmLeft == null || !rate || kmLeft < 0) return null;
+  const [y, m, d] = today.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) + Math.round(kmLeft / rate) * 864e5);
+  return t.toISOString().slice(0, 10);
+}

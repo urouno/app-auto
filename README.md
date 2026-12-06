@@ -17,7 +17,9 @@ Aplicación web para administrar el mantenimiento de un **Suzuki Ignis 2020 GLX 
 - **Llantas** con vista superior del auto coloreada por estado, gráficas de tendencia por llanta e historial con códigos de color.
 - **Bitácora** con gráfica de gasto mensual, servicios programados con cuenta regresiva y línea de tiempo por año.
 - **Consumibles** con filtros por estado, barra de resumen y tarjetas con anillo de vida útil.
-- Formularios como hojas inferiores, con controles +/− para la presión, sugerencias rápidas de servicio, confirmaciones y avisos (toasts). Navegación flotante en celular y barra lateral en escritorio.
+- **Ritmo de manejo**: con las lecturas del odómetro y los servicios ya registrados estima tus km/mes y proyecta la fecha aproximada de los vencimientos por kilometraje. La bitácora muestra además el gasto por categoría.
+- Color de carrocería opcional para personalizar las ilustraciones. Logo e íconos PNG para la pantalla de inicio (Android e iOS).
+- Formularios como hojas inferiores (se cierran deslizando hacia abajo), con controles +/− para la presión, sugerencias rápidas de servicio, confirmaciones y avisos (toasts). Navegación flotante en celular y barra lateral en escritorio.
 
 La app viene configurada con la presión de llantas (36/32 psi para 175/60 R16) y los consumibles del Ignis con sus intervalos; sólo pide el kilometraje actual.
 
@@ -50,6 +52,7 @@ El flujo `.github/workflows/pages.yml` ejecuta las pruebas y despliega a GitHub 
 | `ignis.js` | Datos del Ignis: ficha técnica, líquidos, consumibles, guía del motor |
 | `logic.js` | Cálculos puros: vencimientos, estado de llantas, alertas, salud y gasto mensual |
 | `icons.js` | Iconos e ilustraciones SVG |
+| `icons/` | Logo en PNG para instalar la app (192, 512, maskable, Apple) |
 | `app.js` | Estado (localStorage), formularios y vistas |
 | `styles.css` | Estilos, tema claro/oscuro |
 | `sw.js` | Service worker para uso sin conexión |
