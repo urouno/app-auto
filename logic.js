@@ -119,3 +119,27 @@ export function tireAlerts(vehicle, today) {
   }
   return alerts;
 }
+
+/**
+ * Indicador de salud 0–100: resta por pendientes vencidos/próximos y llantas fuera de rango.
+ * Lo que no tiene registro no penaliza (sólo se cuenta en `untracked`).
+ */
+export function healthScore(vehicle, today) {
+  const items = dueItems(vehicle, today);
+  let score = 100;
+  for (const i of items) score -= i.status === 'overdue' ? 12 : i.status === 'soon' ? 4 : 0;
+  for (const a of tireAlerts(vehicle, today)) score -= a.level === 'overdue' ? 10 : 5;
+  score = Math.max(0, Math.min(100, score));
+  const level = score >= 90 ? 'excellent' : score >= 75 ? 'good' : score >= 50 ? 'fair' : 'poor';
+  return { score, level, untracked: items.filter((i) => i.status === 'unknown').length };
+}
+
+/** Gasto por mes (12 posiciones) de los servicios realizados en `year`. */
+export function monthlySpend(services, year) {
+  const months = Array(12).fill(0);
+  for (const s of services || []) {
+    if (s.status !== 'done' || !s.date || !s.date.startsWith(`${year}-`)) continue;
+    months[Number(s.date.slice(5, 7)) - 1] += s.cost || 0;
+  }
+  return months;
+}
