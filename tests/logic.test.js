@@ -69,3 +69,35 @@ test('tireAlerts', () => {
   const low = L.tireAlerts({ ...base, tires: [ok, { ...ok, date: '2026-11-14', rr: 22 }] }, '2026-11-15');
   assert.deepEqual(low.map((a) => [a.level, a.title]), [['overdue', 'Llanta trasera der. baja']]);
 });
+
+test('healthScore', () => {
+  const t = '2026-11-15';
+  const base = { odometer: 50000, pressureFront: 36, pressureRear: 32, services: [], consumables: [],
+    tires: [{ date: '2026-11-10', fl: 36, fr: 36, rl: 32, rr: 32 }] };
+  assert.deepEqual(L.healthScore(base, t), { score: 100, level: 'excellent', untracked: 0 });
+  const bad = { ...base,
+    tires: [{ date: '2026-11-10', fl: 28, fr: 36, rl: 32, rr: 32 }],
+    consumables: [{ name: 'Aceite', intervalKm: 10000, lastKm: 39000 }, { name: 'Bujías', intervalKm: 100000 }] };
+  assert.deepEqual(L.healthScore(bad, t), { score: 78, level: 'good', untracked: 1 });
+});
+
+test('monthlySpend', () => {
+  const m = L.monthlySpend([
+    { status: 'done', date: '2026-03-02', cost: 650 },
+    { status: 'done', date: '2026-03-20', cost: 100 },
+    { status: 'done', date: '2025-03-20', cost: 999 },
+    { status: 'scheduled', dueDate: '2026-04-01' },
+    { status: 'done', date: '2026-12-01' },
+  ], '2026');
+  assert.equal(m[2], 750);
+  assert.equal(m.reduce((a, b) => a + b), 750);
+});
+
+test('kmRate y projectDate', () => {
+  assert.equal(L.kmRate([{ date: '2026-01-01', km: 1000 }]), null);
+  assert.equal(L.kmRate([{ date: '2026-01-01', km: 1000 }, { date: '2026-01-05', km: 1200 }]), null);
+  assert.equal(L.kmRate([{ date: '2026-03-01', km: 4000 }, { date: '2026-01-01', km: 1000 }, { date: '2026-02-01' }]), 3000 / 59);
+  assert.equal(L.projectDate(400, 40, '2026-11-15'), '2026-11-25');
+  assert.equal(L.projectDate(-5, 40, '2026-11-15'), null);
+  assert.equal(L.projectDate(400, null, '2026-11-15'), null);
+});

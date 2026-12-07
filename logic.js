@@ -119,3 +119,50 @@ export function tireAlerts(vehicle, today) {
   }
   return alerts;
 }
+
+/**
+ * Indicador de salud 0–100: resta por pendientes vencidos/próximos y llantas fuera de rango.
+ * Lo que no tiene registro no penaliza (sólo se cuenta en `untracked`).
+ */
+export function healthScore(vehicle, today) {
+  const items = dueItems(vehicle, today);
+  let score = 100;
+  for (const i of items) score -= i.status === 'overdue' ? 12 : i.status === 'soon' ? 4 : 0;
+  for (const a of tireAlerts(vehicle, today)) score -= a.level === 'overdue' ? 10 : 5;
+  score = Math.max(0, Math.min(100, score));
+  const level = score >= 90 ? 'excellent' : score >= 75 ? 'good' : score >= 50 ? 'fair' : 'poor';
+  return { score, level, untracked: items.filter((i) => i.status === 'unknown').length };
+}
+
+/** Gasto por mes (12 posiciones) de los servicios realizados en `year`. */
+export function monthlySpend(services, year) {
+  const months = Array(12).fill(0);
+  for (const s of services || []) {
+    if (s.status !== 'done' || !s.date || !s.date.startsWith(`${year}-`)) continue;
+    months[Number(s.date.slice(5, 7)) - 1] += s.cost || 0;
+  }
+  return months;
+}
+
+/**
+ * Km recorridos por día estimados a partir de puntos {date, km} (servicios realizados y
+ * actualizaciones del odómetro). Requiere al menos 14 días entre el primer y el último punto.
+ */
+export function kmRate(points) {
+  const pts = (points || []).filter((p) => p && p.date && p.km != null).sort((a, b) => a.date.localeCompare(b.date));
+  if (pts.length < 2) return null;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const days = daysBetween(first.date, last.date);
+  if (days < 14) return null;
+  const rate = (last.km - first.km) / days;
+  return rate > 0 ? rate : null;
+}
+
+/** Fecha estimada en que se llegará a `kmLeft` con `rate` km/día. */
+export function projectDate(kmLeft, rate, today) {
+  if (kmLeft == null || !rate || kmLeft < 0) return null;
+  const [y, m, d] = today.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) + Math.round(kmLeft / rate) * 864e5);
+  return t.toISOString().slice(0, 10);
+}

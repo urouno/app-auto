@@ -9,7 +9,17 @@ Aplicación web para administrar el mantenimiento de un **Suzuki Ignis 2020 GLX 
 - **Consumibles** — intervalos por kilometraje y/o meses (lo que ocurra primero), cálculo del próximo reemplazo, barra de vida útil y estado: *al día*, *próximo* (≤ 1,000 km o ≤ 30 días) o *vencido*. Al registrar un reemplazo se reinicia el contador y queda asentado en la bitácora.
 - **Resumen** — todos los pendientes en una sola pantalla.
 - **Ficha** — ficha técnica del Ignis, líquidos y refacciones, y guía de revisión bajo el cofre sobre la foto del motor.
-- Respaldo con exportar/importar JSON, modo oscuro y uso sin conexión (PWA instalable).
+- Respaldo con exportar/importar JSON, tema claro/oscuro/automático y uso sin conexión (PWA instalable).
+
+### Diseño
+
+- **Inicio** con indicador de salud del auto (0–100), odómetro, accesos rápidos, alertas accionables (un toque abre el formulario correcto) y próximos vencimientos con anillos de vida útil.
+- **Llantas** con vista superior del auto coloreada por estado, gráficas de tendencia por llanta e historial con códigos de color.
+- **Bitácora** con gráfica de gasto mensual, servicios programados con cuenta regresiva y línea de tiempo por año.
+- **Consumibles** con filtros por estado, barra de resumen y tarjetas con anillo de vida útil.
+- **Ritmo de manejo**: con las lecturas del odómetro y los servicios ya registrados estima tus km/mes y proyecta la fecha aproximada de los vencimientos por kilometraje. La bitácora muestra además el gasto por categoría.
+- Color de carrocería opcional para personalizar las ilustraciones. Logo e íconos PNG para la pantalla de inicio (Android e iOS).
+- Formularios como hojas inferiores (se cierran deslizando hacia abajo), con controles +/− para la presión, sugerencias rápidas de servicio, confirmaciones y avisos (toasts). Navegación flotante en celular y barra lateral en escritorio.
 
 La app viene configurada con la presión de llantas (36/32 psi para 175/60 R16) y los consumibles del Ignis con sus intervalos; sólo pide el kilometraje actual.
 
@@ -40,7 +50,9 @@ El flujo `.github/workflows/pages.yml` ejecuta las pruebas y despliega a GitHub 
 | Archivo | Contenido |
 | --- | --- |
 | `ignis.js` | Datos del Ignis: ficha técnica, líquidos, consumibles, guía del motor |
-| `logic.js` | Cálculos puros: vencimientos, estado de llantas, alertas |
+| `logic.js` | Cálculos puros: vencimientos, estado de llantas, alertas, salud y gasto mensual |
+| `icons.js` | Iconos e ilustraciones SVG |
+| `icons/` | Logo en PNG para instalar la app (192, 512, maskable, Apple) |
 | `app.js` | Estado (localStorage), formularios y vistas |
 | `styles.css` | Estilos, tema claro/oscuro |
 | `sw.js` | Service worker para uso sin conexión |
