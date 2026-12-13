@@ -630,7 +630,7 @@ function viewResumen(v, today) {
     <section class="hero">
       <div class="hero-glow" aria-hidden="true"></div>
       <div class="hero-top">
-        <div><p class="eyebrow light">${greeting()}</p><h1>${esc(v.name)}</h1><p class="hero-sub">${MODEL}</p>
+        <div><p class="eyebrow light">${greeting()}</p><h1>${esc(v.name)}</h1><p class="hero-sub">Ignis 2020 · GLX CVT</p>
           ${currentRate ? `<span class="pace">${I.trend}≈ ${nf.format(Math.round(currentRate * 30.4))} km/mes</span>` : ''}</div>
         ${v.plate ? `<span class="plate"><small>MÉX</small>${esc(v.plate)}</span>` : ''}
       </div>
@@ -831,7 +831,7 @@ function viewConsumibles(v, today) {
   const okShare = items.length ? (counts.ok || 0) / items.length : 0;
 
   return `
-    ${pageHead('Mantenimiento preventivo', 'Consumibles', `${plural(counts.ok || 0, 'al día', 'al día')} de ${items.length}`,
+    ${pageHead('Mantenimiento', 'Consumibles', `${plural(counts.ok || 0, 'al día', 'al día')} de ${items.length}`,
       `<button class="btn ghost" data-action="cons-add">${I.plus}<span>Agregar</span></button>`)}
     <section class="seg-overview">
       <div class="seg-bar" role="img" aria-label="${Math.round(okShare * 100)}% al día">
