@@ -75,7 +75,7 @@ export const SERVICE_TYPES = [
   'Lavado y detallado',
 ];
 
-// Puntos sobre motor.jpg (posición en % de la imagen). El frente del auto queda abajo.
+// Puntos sobre icons/motor.webp (posición en % de la imagen). El frente del auto queda abajo.
 export const ENGINE_BAY = [
   { x: 6.6, y: 40.5, title: 'Líquido limpiaparabrisas', where: 'Tapa azul, lado izquierdo', text: 'Usa líquido limpiaparabrisas en lugar de sólo agua: limpia mejor el polvo y no tapa los aspersores.' },
   { x: 42.3, y: 36.9, title: 'Filtro de aire', where: 'Caja negra grande al centro', text: 'Si está gris o con polvo, el motor gasta más gasolina y pierde fuerza. Se revisa en cada servicio y se cambia cuando está sucio; sopletearlo no basta.' },

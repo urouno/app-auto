@@ -1039,7 +1039,7 @@ function viewFicha(v) {
 
     <section class="card">
       <header class="card-head"><h2>Bajo el cofre</h2><span class="muted">Toca un punto</span></header>
-      <div class="bay"><img src="motor.jpg" alt="Motor del Suzuki Ignis con siete puntos de revisión numerados" loading="lazy" width="1280" height="720">
+      <div class="bay"><img src="icons/motor.webp" alt="Motor del Suzuki Ignis con siete puntos de revisión numerados" loading="lazy" width="1280" height="720">
         ${IGNIS.ENGINE_BAY.map((p, i) => `<button class="pin" style="left:${p.x}%;top:${p.y}%" data-action="pin" data-id="${i}" aria-label="${esc(p.title)}">${i + 1}</button>`).join('')}
         <span class="bay-tag">${I.flag}Frente del auto ↓</span></div>
       <ol class="guide">${IGNIS.ENGINE_BAY.map((p, i) => `<li id="pin-${i}" data-action="pin" data-id="${i}"><span class="pin static">${i + 1}</span>
@@ -1083,8 +1083,7 @@ function applyTheme() {
   const t = theme();
   if (t === 'auto') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
-  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]').content = dark ? '#0a0f14' : '#f3f5f8';
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   const btn = document.getElementById('theme-btn');
   if (btn) {
     btn.innerHTML = { auto: I.contrast, light: I.sun, dark: I.moon }[t];
@@ -1118,9 +1117,9 @@ function countUp(el) {
   const to = Number(el.dataset.count);
   if (!to || reduceMotion()) return;
   const t0 = performance.now();
-  const dur = 900;
+  const dur = 400;
   const step = (t) => {
-    const p = Math.min(1, (t - t0) / dur);
+    const p = Math.max(0, Math.min(1, (t - t0) / dur)); // el primer cuadro puede traer una hora anterior a t0
     el.textContent = nf.format(Math.round(to * (1 - (1 - p) ** 3)));
     if (p < 1) requestAnimationFrame(step);
   };
@@ -1270,8 +1269,18 @@ addEventListener('storage', (e) => {
   }
 });
 
+// Sin internet la app funciona igual; el encabezado lo dice para que se sepa que lo anotado sí se guarda.
+function showNet() {
+  const el = document.getElementById('net');
+  if (el) el.textContent = navigator.onLine ? '' : 'Sin internet · se guarda aquí';
+}
+addEventListener('online', showNet);
+addEventListener('offline', showNet);
+document.addEventListener('visibilitychange', showNet); // al volver a la app
+
 applyTheme();
 render();
+showNet();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const anterior = navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});
