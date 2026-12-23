@@ -71,7 +71,7 @@ const rateOf = (v) => L.kmRate([...v.services.filter((s) => s.status === 'done')
 const paintOf = (v) => PAINTS.find((p) => p[0] === v?.color) || PAINTS[0];
 
 /** Estado sólo de la interfaz (no se guarda). */
-const ui = { consFilter: 'all', animate: true };
+const ui = { consFilter: 'all', consOpen: new Set(), animate: true };
 
 const SERVICE_TYPES = IGNIS.SERVICE_TYPES;
 const MODEL = 'Suzuki Ignis 2020 · GLX CVT';
@@ -938,6 +938,58 @@ function viewConsumibles(v, today) {
   const shown = items.filter((i) => ui.consFilter === 'all' || i.status === ui.consFilter);
   const okShare = items.length ? (counts.ok || 0) / items.length : 0;
 
+  // Lo que comparten la tarjeta y el renglón abierto.
+  const consParts = (i) => {
+    const c = v.consumables.find((x) => x.id === i.id);
+    const wear = L.consumableWear(c, v.odometer, today);
+    const life = wear == null ? null : Math.max(0, 1 - wear);
+    const every = [c.intervalKm && km(c.intervalKm), c.intervalMonths && plural(c.intervalMonths, 'mes', 'meses')].filter(Boolean).join(' / ');
+    const lastTxt = c.lastDate || c.lastKm != null ? [c.lastDate && fdate(c.lastDate), c.lastKm != null && km(c.lastKm)].filter(Boolean).join(' · ') : '';
+    const unknown = i.status === 'unknown';
+    return {
+      c,
+      life,
+      edit: `<button class="icon-btn" data-action="cons-edit" data-id="${c.id}" aria-label="Editar ${esc(c.name)}">${I.edit}</button>`,
+      info: `${unknown ? `<p class="cons-left muted">¿Cuándo fue el último cambio?</p>`
+        : `<p class="cons-left">${i.status === 'overdue' ? 'Vencido · ' : 'Faltan '}<b>${shortLeft(i)}</b>${life != null ? `<span class="life">${Math.round(life * 100)}% de vida</span>` : ''}</p>`}
+        <dl class="cons-meta">
+          <div><dt>Intervalo</dt><dd>${esc(every)}</dd></div>
+          <div><dt>${unknown ? 'Último' : 'Próximo'}</dt><dd>${unknown ? 'Sin registro' : esc(dueWhen(i).replace(/^a los /, '').replace(/^el /, ''))}</dd></div>
+          ${kmEta(i, today) ? `<div class="full eta"><dt>Estimado a tu ritmo</dt><dd>${I.trend}≈ ${kmEta(i, today)}</dd></div>` : ''}
+          ${lastTxt ? `<div class="full"><dt>Último cambio</dt><dd>${esc(lastTxt)}</dd></div>` : ''}
+        </dl>
+        ${c.notes ? `<p class="cons-notes">${esc(c.notes)}</p>` : ''}`,
+      main: unknown
+        ? `<button class="btn ghost wide" data-action="cons-edit" data-id="${c.id}">${I.calendar}Registrar último cambio</button>`
+        : `<button class="btn ${i.status === 'ok' ? 'ghost' : 'primary'} wide" data-action="cons-replace" data-id="${c.id}">${I.refresh}Registrar reemplazo</button>`,
+    };
+  };
+  const consCard = (i) => {
+    const p = consParts(i);
+    return `<article class="cons ${i.status}">
+        <div class="cons-top">
+          ${ring(p.life, { size: 60, stroke: 5, cls: i.status, inner: consIcon(p.c.name) })}
+          <div class="cons-title"><h3>${esc(p.c.name)}</h3>${chip(i.status)}</div>
+          ${p.edit}
+        </div>
+        ${p.info}
+        ${p.main}
+      </article>`;
+  };
+  const consRow = (i) => {
+    const p = consParts(i);
+    return `<details class="cons-row ${i.status}" data-cons="${p.c.id}" ${ui.consOpen.has(p.c.id) ? 'open' : ''}>
+        <summary>${ring(p.life, { size: 44, stroke: 4, cls: i.status, inner: consIcon(p.c.name) })}
+          <span class="up-txt"><b>${esc(p.c.name)}</b>${i.status === 'unknown' ? '' : `<small>${esc(dueWhen(i))}</small>`}</span>
+          ${i.status === 'unknown' ? '' : `<span class="up-left">${shortLeft(i)}</span>`}${I.chevron}</summary>
+        <div class="cons-more">${p.info}<div class="cons-actions">${p.main}${p.edit}</div></div>
+      </details>`;
+  };
+  // Tarjeta grande solo para lo urgente; lo demás, en renglones que se abren al tocar.
+  const urgent = shown.filter((i) => i.status === 'overdue' || i.status === 'soon');
+  const calm = ['ok', 'unknown'].map((s) => [s, shown.filter((i) => i.status === s)]).filter(([, l]) => l.length)
+    .map(([s, l]) => `<section class="card cons-list"><header class="card-head"><h2>${STATUS_LABEL[s]}</h2><span class="muted">${l.length}</span></header>${l.map(consRow).join('')}</section>`);
+
   return `
     ${pageHead('Mantenimiento', 'Consumibles', `${plural(counts.ok || 0, 'al día', 'al día')} de ${items.length}`,
       `<button class="btn ghost" data-action="cons-add">${I.plus}<span>Agregar</span></button>`)}
@@ -948,33 +1000,9 @@ function viewConsumibles(v, today) {
       <div class="filters" role="tablist">${filters.map(([id, label, n]) => `<button role="tab" class="filter ${id} ${ui.consFilter === id ? 'active' : ''}"
         aria-selected="${ui.consFilter === id}" data-action="filter" data-id="${id}">${id !== 'all' ? '<i></i>' : ''}${label}<span>${n}</span></button>`).join('')}</div>
     </section>
-    ${shown.length ? `<div class="cons-grid">${shown.map((i) => {
-      const c = v.consumables.find((x) => x.id === i.id);
-      const wear = L.consumableWear(c, v.odometer, today);
-      const life = wear == null ? null : Math.max(0, 1 - wear);
-      const every = [c.intervalKm && km(c.intervalKm), c.intervalMonths && plural(c.intervalMonths, 'mes', 'meses')].filter(Boolean).join(' / ');
-      const lastTxt = c.lastDate || c.lastKm != null ? [c.lastDate && fdate(c.lastDate), c.lastKm != null && km(c.lastKm)].filter(Boolean).join(' · ') : '';
-      const unknown = i.status === 'unknown';
-      return `<article class="cons ${i.status}">
-        <div class="cons-top">
-          ${ring(life, { size: 60, stroke: 5, cls: i.status, inner: consIcon(c.name) })}
-          <div class="cons-title"><h3>${esc(c.name)}</h3>${chip(i.status)}</div>
-          <button class="icon-btn" data-action="cons-edit" data-id="${c.id}" aria-label="Editar ${esc(c.name)}">${I.edit}</button>
-        </div>
-        ${unknown ? `<p class="cons-left muted">¿Cuándo fue el último cambio?</p>`
-          : `<p class="cons-left">${i.status === 'overdue' ? 'Vencido · ' : 'Faltan '}<b>${shortLeft(i)}</b>${life != null ? `<span class="life">${Math.round(life * 100)}% de vida</span>` : ''}</p>`}
-        <dl class="cons-meta">
-          <div><dt>Intervalo</dt><dd>${esc(every)}</dd></div>
-          <div><dt>${unknown ? 'Último' : 'Próximo'}</dt><dd>${unknown ? 'Sin registro' : esc(dueWhen(i).replace(/^a los /, '').replace(/^el /, ''))}</dd></div>
-          ${kmEta(i, today) ? `<div class="full eta"><dt>Estimado a tu ritmo</dt><dd>${I.trend}≈ ${kmEta(i, today)}</dd></div>` : ''}
-          ${lastTxt ? `<div class="full"><dt>Último cambio</dt><dd>${esc(lastTxt)}</dd></div>` : ''}
-        </dl>
-        ${c.notes ? `<p class="cons-notes">${esc(c.notes)}</p>` : ''}
-        ${unknown
-          ? `<button class="btn ghost wide" data-action="cons-edit" data-id="${c.id}">${I.calendar}Registrar último cambio</button>`
-          : `<button class="btn ${i.status === 'ok' ? 'ghost' : 'primary'} wide" data-action="cons-replace" data-id="${c.id}">${I.refresh}Registrar reemplazo</button>`}
-      </article>`;
-    }).join('')}</div>` : `<section class="card">${empty(I.drop, 'Sin consumibles', 'Agrega el primero para llevar su control.')}</section>`}`;
+    ${shown.length ? `${urgent.length ? `<div class="cons-grid">${urgent.map(consCard).join('')}</div>` : ''}
+      ${calm.length > 1 ? `<div class="cols">${calm.join('')}</div>` : calm.join('')}`
+    : `<section class="card">${empty(I.drop, 'Sin consumibles', 'Agrega el primero para llevar su control.')}</section>`}`;
 }
 
 const refMark = (ref) => (ref ? '<sup class="ref" title="Dato de referencia: confírmalo">*</sup>' : '');
@@ -1142,6 +1170,7 @@ function render() {
 
 function navigate() {
   ui.animate = true;
+  ui.consOpen.clear();
   const go = () => {
     render();
     scrollTo(0, 0);
@@ -1225,6 +1254,11 @@ app.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-action]');
   if (btn) ACTIONS[btn.dataset.action]?.(vehicle(), btn.dataset.id, btn);
 });
+// Renglones abiertos de Consumibles: siguen abiertos al guardar o filtrar.
+app.addEventListener('toggle', (e) => {
+  const id = e.target.dataset.cons;
+  if (id) ui.consOpen[e.target.open ? 'add' : 'delete'](id);
+}, true);
 document.getElementById('theme-btn').addEventListener('click', cycleTheme);
 addEventListener('hashchange', navigate);
 addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 8), { passive: true });

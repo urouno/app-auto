@@ -1,6 +1,6 @@
 // Abre siempre con la copia guardada: al instante, con buena señal, mala o ninguna. Cada versión se descarga completa
 // en su propia copia y la app avisa cuando ya está. Sin subir el número de CACHE, los teléfonos no ven los cambios.
-const CACHE = 'auto-mantenimiento-v5';
+const CACHE = 'auto-mantenimiento-v6';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'ignis.js', 'icons.js', 'motor.jpg', 'icon.svg', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
