@@ -558,7 +558,7 @@ button.stat { font: inherit; text-align: left; align-content: start; cursor: poi
 .tabs:empty { display: none; }
 .tabs a {
   flex: 1; display: grid; justify-items: center; gap: 3px; padding: 7px 2px 6px; border-radius: 18px; text-decoration: none;
-  color: var(--muted); font-size: .75rem; font-weight: 650; transition: color .2s, background .25s var(--ease);
+  color: var(--muted); font-size: .75rem; font-weight: 650; white-space: nowrap; transition: color .2s, background .25s var(--ease);
 }
 .tab-ic { position: relative; display: grid; place-items: center; }
 .tab-ic .i { width: 23px; height: 23px; transition: transform .25s var(--ease); }
