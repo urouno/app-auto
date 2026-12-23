@@ -173,7 +173,10 @@ function toast(msg, icon = I.check, tone = 'ok', undo = null, label = 'Deshacer'
   void toastEl.offsetWidth;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), undo || tone === 'bad' ? 6000 : 2600);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('show');
+    toastEl.querySelector('.toast-btn')?.setAttribute('disabled', ''); // ya no se ve: que tampoco responda
+  }, undo || tone === 'bad' ? 6000 : 2600);
 }
 
 const confirmDlg = document.getElementById('confirm');
