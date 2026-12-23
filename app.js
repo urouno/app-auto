@@ -237,10 +237,6 @@ function fieldHTML(f) {
     <span class="field-label">${esc(f.label)}</span>${input}${f.hint ? `<small class="hint" data-hint="${f.name}">${f.hint}</small>` : ''}</${tag}>`;
 }
 
-/**
- * onSubmit(values) devuelve un mensaje de error (string) o nada si todo salió bien.
- * Los campos numéricos vacíos llegan como null.
- */
 /* Borrador: si cierras sin guardar, lo escrito vuelve al abrir el mismo formulario, con «Empezar de cero».
    Si el registro cambió entretanto, el borrador viejo se descarta. */
 const Borrador = (() => {
@@ -269,10 +265,15 @@ const Borrador = (() => {
       donde.prepend(p);
       return true;
     },
-    olvidar(clave) { delete guardados[clave]; }           /* al guardar o eliminar */
+    /* Al guardar o eliminar. También deja de escuchar: al cerrarse la ventana, el campo activo manda un último «change». */
+    olvidar(clave, raiz) { delete guardados[clave]; activos.delete(raiz); }
   };
 })();
 
+/**
+ * onSubmit(values) devuelve un mensaje de error (string) o nada si todo salió bien.
+ * Los campos numéricos vacíos llegan como null.
+ */
 function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar', onSubmit, onDelete, deleteName, toastMsg = 'Guardado', layout, afterOpen }) {
   const tireKeys = new Set(L.TIRES.map((t) => t.key));
   const body = layout === 'tires'
@@ -299,7 +300,7 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
   const form = dlg.querySelector('form');
   const draftKey = JSON.stringify([title, fields.map((f) => f.value)]);
   const done = (msg, undo) => {
-    Borrador.olvidar(draftKey);
+    Borrador.olvidar(draftKey, form);
     closeSheet();
     save();
     render();
@@ -312,14 +313,15 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
     p.classList.remove('shake');
     void p.offsetWidth;
     p.classList.add('shake');
+    p.scrollIntoView({ block: 'nearest' });
   };
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (dlg.classList.contains('closing')) return;       // segundo clic del mismo gesto: ya se guardó
     const missing = fields.find((f) => f.required && !String(form.elements[f.name].value).trim());
     if (missing) {
-      form.elements[missing.name].focus();
-      return showError(`Completa: ${missing.label}.`);
+      showError(`Completa: ${missing.label}.`);
+      return form.elements[missing.name].focus();         // al final, para que quede a la vista el campo que falta
     }
     const values = {};
     for (const f of fields) {
@@ -342,9 +344,14 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
     }
     const fill = e.target.closest('[data-fill]');
     if (fill) {
-      form.elements[fill.dataset.fill.slice(2)].value = fill.dataset.value;
-      fill.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c === fill));
+      const input = form.elements[fill.dataset.fill.slice(2)];
+      input.value = fill.dataset.value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     }
+  });
+  // La sugerencia marcada es la que dice el campo, también al recuperar lo escrito.
+  form.addEventListener('input', (e) => {
+    form.querySelectorAll(`[data-fill="${e.target.id}"]`).forEach((c) => c.classList.toggle('active', c.dataset.value === e.target.value));
   });
   // Steppers con presión objetivo: color en vivo según el estado de la llanta.
   form.addEventListener('input', (e) => {
@@ -356,16 +363,19 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
     form.querySelector(`.tire-form-car .ct-tire:nth-of-type(${['fl', 'fr', 'rl', 'rr'].indexOf(key) + 1})`)
       ?.setAttribute('class', `ct-tire ${L.tireStatus(v, Number(box.dataset.target))}`);
   });
-  form.addEventListener('change', (e) => {
-    if (e.target.type !== 'radio') return;
+  const preview = (e) => {
+    if (e.target.type !== 'radio' || !e.target.checked) return;
     const hex = PAINTS.find((p) => p[0] === e.target.value)?.[2];
     form.querySelector('.swatch-preview')?.style.setProperty('--paint', hex);
-  });
+  };
+  form.addEventListener('change', preview);
+  form.addEventListener('input', preview);
   const checked = form.querySelector('.swatches input:checked');
   if (checked) checked.dispatchEvent(new Event('change', { bubbles: true }));
   form.querySelectorAll('.stepper[data-target] input').forEach((inp) => inp.dispatchEvent(new Event('input', { bubbles: true })));
   form.querySelector('[data-cancel]').addEventListener('click', () => closeSheet());
   form.querySelector('[data-del]')?.addEventListener('click', () => {
+    if (dlg.classList.contains('closing')) return;       // segundo clic: «Deshacer» debe regresar lo de antes del primero
     const before = JSON.stringify(state);
     const name = deleteName || 'el registro';
     onDelete();
@@ -436,8 +446,31 @@ const bumpOdometer = (v, value, date) => {
   logOdo(v, value, date);
 };
 
+/**
+ * Un dedazo en el kilometraje mueve todos los avisos. Compara con el último registro: si baja o sube más de 10,000 km,
+ * devuelve la pregunta, y tocar el botón otra vez lo acepta. `known`: lo que ya traía el registro que se edita.
+ */
+function kmGuard(v, button = 'Guardar', known = null) {
+  const prev = v?.odometer;
+  const lastDate = (v?.odoLog || []).reduce((d, p) => (p.date > d ? p.date : d), '') || L.todayISO();
+  let asked = known;
+  let askedAt = -Infinity;
+  return (value, date) => {
+    if (!prev || value == null) return;
+    if (value === asked && performance.now() - askedAt > 400) return; // dos toques seguidos no contestan la pregunta
+    const diff = value - prev;
+    // Un servicio de antes sí lleva menos kilómetros: hasta 1,000 por un viaje y 100 más por cada día que pasó.
+    const days = date ? L.daysBetween(date, lastDate) : -1;
+    if (diff <= 10000 && -diff <= (days < 0 ? 0 : 1000 + 100 * days)) return;
+    asked = value;
+    askedAt = performance.now();
+    return `${km(value)} ${diff < 0 ? 'es menos que' : `son ${km(diff)} más que`} tu último registro (${km(prev)}). Revísalo; si está bien, toca «${button}» otra vez.`;
+  };
+}
+
 function vehicleForm(v) {
   const d = IGNIS.VEHICLE;
+  const askKm = kmGuard(v);
   openForm({
     title: v ? 'Mis datos' : 'Configura tu Ignis',
     icon: I.car,
@@ -455,6 +488,8 @@ function vehicleForm(v) {
     onSubmit(values) {
       values.plate = values.plate.toUpperCase();
       if (v) {
+        const ask = askKm(values.odometer);
+        if (ask) return ask;
         if (values.odometer !== v.odometer) logOdo(v, values.odometer);
         return void Object.assign(v, values);
       }
@@ -469,7 +504,7 @@ function vehicleForm(v) {
 
 function odometerForm(v) {
   const prev = v.odometer ?? 0;
-  let accepted = null;
+  const askKm = kmGuard(v);
   openForm({
     title: 'Actualizar kilometraje',
     icon: I.gauge,
@@ -477,12 +512,8 @@ function odometerForm(v) {
     toastMsg: 'Kilometraje actualizado',
     fields: [{ name: 'odometer', label: 'Lectura del odómetro', type: 'number', required: true, value: v.odometer, full: true, big: true, unit: 'km', hint: '&nbsp;' }],
     onSubmit(values) {
-      // Un dedazo aquí mueve todos los avisos por kilometraje: si el número baja o salta mucho, se confirma con un segundo toque.
-      const diff = values.odometer - prev;
-      if (prev && (diff < 0 || diff > 10000) && accepted !== values.odometer) {
-        accepted = values.odometer;
-        return `${km(values.odometer)} ${diff < 0 ? 'es menos que' : `son ${km(diff)} más que`} tu último registro (${km(prev)}). Revísalo; si está bien, toca «Guardar» otra vez.`;
-      }
+      const ask = askKm(values.odometer);
+      if (ask) return ask;
       v.odometer = values.odometer;
       logOdo(v, values.odometer);
     },
@@ -528,11 +559,13 @@ function tireForm(v, r) {
 /** Servicio realizado. Si `from` es un servicio programado, lo convierte en realizado. */
 function serviceDoneForm(v, s, from) {
   const today = L.todayISO();
+  const submitLabel = from ? 'Marcar como realizado' : 'Guardar';
+  const askKm = kmGuard(v, submitLabel, s?.km);
   openForm({
     title: from ? 'Completar servicio' : s ? 'Editar servicio' : 'Registrar servicio',
     icon: I.wrench,
     toastMsg: from ? 'Servicio completado' : s ? 'Servicio actualizado' : 'Servicio registrado',
-    submitLabel: from ? 'Marcar como realizado' : 'Guardar',
+    submitLabel,
     fields: [
       { name: 'type', label: 'Servicio', required: true, value: s?.type ?? from?.type, chips: SERVICE_TYPES, full: true, placeholder: 'Elige o escribe' },
       { name: 'date', label: 'Fecha', type: 'date', required: true, value: s?.date ?? today, max: today },
@@ -542,6 +575,8 @@ function serviceDoneForm(v, s, from) {
       { name: 'notes', label: 'Notas', type: 'textarea', value: s?.notes ?? from?.notes },
     ],
     onSubmit(values) {
+      const ask = askKm(values.km, values.date);
+      if (ask) return ask;
       const target = s || from;
       if (target) {
         Object.assign(target, values, { status: 'done' });
@@ -604,10 +639,12 @@ function consumableForm(v, c) {
 /** Registra el reemplazo: reinicia el contador y deja constancia en la bitácora. */
 function replaceForm(v, c) {
   const today = L.todayISO();
+  const submitLabel = 'Registrar reemplazo';
+  const askKm = kmGuard(v, submitLabel);
   openForm({
     title: `Reemplazar ${c.name.toLowerCase()}`,
     icon: consIcon(c.name),
-    submitLabel: 'Registrar reemplazo',
+    submitLabel,
     intro: 'Reinicia el contador y lo anota en tu bitácora.',
     toastMsg: `${c.name}: contador reiniciado`,
     fields: [
@@ -618,6 +655,8 @@ function replaceForm(v, c) {
       { name: 'notes', label: 'Notas', type: 'textarea' },
     ],
     onSubmit(values) {
+      const ask = askKm(values.km, values.date);
+      if (ask) return ask;
       c.lastDate = values.date;
       c.lastKm = values.km;
       v.services.push({ id: uid(), status: 'done', type: `Reemplazo: ${c.name}`, ...values });

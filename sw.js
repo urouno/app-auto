@@ -17,12 +17,14 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // La página se pide y se guarda siempre como index.html: si otra app borra la copia, se rehace sola al abrir con señal
+  const pide = e.request.mode === 'navigate' ? 'index.html' : e.request;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
-    const copia = await c.match(e.request.mode === 'navigate' ? 'index.html' : e.request, { ignoreSearch: true });
+    const copia = await c.match(pide, { ignoreSearch: true });
     if (copia) return copia;
-    const res = await fetch(e.request);
-    if (res.ok) await c.put(e.request, res.clone());
+    const res = await fetch(pide);
+    if (res.ok) await c.put(pide, res.clone()).catch(() => {}); // sin espacio: se abre igual, solo no se guarda
     return res;
   })());
 });
