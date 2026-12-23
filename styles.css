@@ -604,7 +604,7 @@ dialog[open]::backdrop { animation: fade .25s ease; }
 @keyframes pop { from { transform: translateY(16px) scale(.97); opacity: 0; } }
 @keyframes pop-out { to { transform: translateY(12px) scale(.98); opacity: 0; } }
 @keyframes fade { from { opacity: 0; } }
-dialog.sheet form { display: grid; grid-template-rows: auto auto 1fr auto; max-height: calc(100dvh - 32px); }
+dialog.sheet form, .g-sheet { display: grid; grid-template-rows: auto auto 1fr auto; max-height: calc(100dvh - 32px); }
 .grabber { display: none; width: 40px; height: 5px; border-radius: 99px; background: var(--line-2); margin: 8px auto 0; }
 .sheet-head { display: flex; gap: 14px; align-items: flex-start; padding: 20px 24px 12px; }
 .sheet-ic { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--brand-text); background: var(--brand-soft); flex-shrink: 0; }
@@ -637,6 +637,9 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .input-wrap.big .unit { font-size: 1rem; }
 .hint { color: var(--brand-text); font-size: .8rem; font-weight: 600; text-align: center; }
 .hint.warn { color: var(--soon); }
+input + .hint, .secret + .hint { color: var(--muted); font-weight: 500; text-align: left; }
+.secret input { padding-right: 84px; }
+.peek { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); min-width: 64px; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--brand-text); font-weight: 650; font-size: .84rem; }
 
 .stepper { display: flex; align-items: stretch; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface-2); overflow: hidden; transition: border-color .2s, background .2s; }
 .stepper input { border: 0; background: transparent; text-align: center; font-weight: 800; font-size: 1.25rem; min-height: 48px; padding: 4px 0; box-shadow: none !important; min-width: 0; }
@@ -719,6 +722,20 @@ dialog.sheet.small { width: min(400px, calc(100vw - 24px)); }
 .toast-ic .i { width: 17px; height: 17px; }
 .onboarding .toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
 .banner { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--bad-bg); color: var(--bad); font-weight: 600; font-size: .86rem; }
+.banner span { flex: 1; }
+.banner .btn { background: var(--surface); color: var(--text); flex: none; }
+
+/* ═════════════════════════ Copia en Google ═════════════════════════ */
+.g-state { display: flex; align-items: center; min-height: 48px; padding: 12px 14px; margin-bottom: 12px; border-radius: 14px; background: var(--cb, var(--surface-2)); color: var(--c, var(--text-2)); font-weight: 600; font-size: .9rem; }
+.g-sheet .sheet-body { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+.g-sheet .error, .g-sheet .note { margin: 0 0 12px; }
+.g-sheet .settings button:disabled, dialog.sheet .btn:disabled { opacity: .55; }
+.sheet-body > .link-btn { margin: 4px 0 0 -19px; text-decoration: underline; text-underline-offset: 3px; }
+.confirm:has(.copies) { overflow-y: auto; } /* en una pantalla baja, que se alcance «Cancelar» */
+.copies { display: grid; gap: 10px; width: 100%; margin: 8px 0 2px; }
+.copy-card { display: grid; gap: 3px; padding: 14px; text-align: left; border: 1.5px solid var(--line-2); border-radius: 14px; background: var(--surface-2); color: var(--text); font: inherit; }
+.copy-card span { font-weight: 650; color: var(--brand-text); }
+.copy-card small { color: var(--muted); font-size: .8rem; }
 
 /* ═════════════════════════ Animaciones de entrada ═════════════════════════ */
 /* Todo queda en su lugar en 0.4 s: cada sección espera 50 ms más que la anterior, hasta 100 */
@@ -752,7 +769,7 @@ dialog.sheet.small { width: min(400px, calc(100vw - 24px)); }
 }
 @media (max-width: 640px) {
   dialog.sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 26px 26px 0 0; max-height: 92dvh; }
-  dialog.sheet form { max-height: 92dvh; }
+  dialog.sheet form, .g-sheet { max-height: 92dvh; }
   dialog.sheet[open] { animation: sheet-up .38s var(--ease); }
   dialog.sheet.closing { animation: sheet-down .2s ease-in forwards; }
   .grabber { display: block; }

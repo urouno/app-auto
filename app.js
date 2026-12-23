@@ -48,6 +48,7 @@ function save() {
   } catch {
     saveFailed = true;
   }
+  Google.schedule();
 }
 
 function uid() {
@@ -232,8 +233,11 @@ function fieldHTML(f) {
   } else if (f.type === 'number') {
     input = `<div class="input-wrap ${f.big ? 'big' : ''}"><input ${common} type="number" inputmode="decimal" min="${f.min ?? 0}" step="${f.step ?? 1}"
       value="${esc(val)}" placeholder="${esc(f.placeholder || '')}">${f.unit ? `<span class="unit">${f.unit}</span>` : ''}</div>`;
+  } else if (f.type === 'password') {
+    input = `<div class="input-wrap secret"><input ${common} type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button type="button" class="peek" data-peek>Ver</button></div>`;
   } else {
-    input = `<input ${common} type="${f.type || 'text'}" value="${esc(val)}" ${f.max ? `max="${f.max}"` : ''}
+    input = `<input ${common} type="${f.type || 'text'}" value="${esc(val)}" ${f.max ? `max="${f.max}"` : ''} ${f.attrs || ''}
       placeholder="${esc(f.placeholder || '')}" autocomplete="off">`;
     if (f.chips) {
       input += `<div class="chips-scroll">${f.chips.map((o) => `<button type="button" class="chip ${o === val ? 'active' : ''}"
@@ -280,10 +284,11 @@ const Borrador = (() => {
 })();
 
 /**
- * onSubmit(values) devuelve un mensaje de error (string) o nada si todo salió bien.
+ * onSubmit(values, form) devuelve un mensaje de error (string) o nada si todo salió bien. Si tiene que esperar a internet,
+ * devuelve una promesa que contesta el error, false (cancelaste: el formulario sigue abierto) o { msg, undo }.
  * Los campos numéricos vacíos llegan como null.
  */
-function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar', onSubmit, onDelete, deleteName, toastMsg = 'Guardado', layout, afterOpen }) {
+function openForm({ title, intro, icon = I.edit, fields, note = '', submitLabel = 'Guardar', busyLabel = 'Guardando…', onSubmit, onDelete, deleteName, toastMsg = 'Guardado', layout, afterOpen }) {
   const tireKeys = new Set(L.TIRES.map((t) => t.key));
   const body = layout === 'tires'
     ? `${fields.filter((f) => !tireKeys.has(f.name) && f.type !== 'textarea').map(fieldHTML).join('')}
@@ -300,7 +305,7 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
         <button type="button" class="icon-btn" data-cancel aria-label="Cerrar">${I.x}</button>
       </header>
       <div class="sheet-body"><div class="fields">${body}</div>
-        <p class="error" role="alert" hidden></p></div>
+        <p class="error" role="alert" hidden></p>${note}</div>
       <footer class="sheet-foot">
         ${onDelete ? `<button type="button" class="btn ghost danger" data-del>${I.trash}Eliminar</button>` : ''}
         <button class="btn primary grow">${I.check}${esc(submitLabel)}</button>
@@ -310,10 +315,7 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
   const draftKey = JSON.stringify([title, fields.map((f) => f.value)]);
   const done = (msg, undo) => {
     Borrador.olvidar(draftKey, form);
-    closeSheet();
-    save();
-    render();
-    if (msg) savedToast(msg, I.check, undo);
+    finish(msg, undo);
   };
   const showError = (msg) => {
     const p = form.querySelector('.error');
@@ -338,10 +340,24 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
       const isNum = f.type === 'number' || f.type === 'stepper';
       values[f.name] = isNum ? (raw === '' || Number.isNaN(Number(raw)) ? null : Number(raw)) : raw;
     }
-    const err = onSubmit(values);
+    const err = onSubmit(values, form);
+    if (err?.then) return void wait(err);
     if (err) return showError(err);
     done(toastMsg);
   });
+  /** Mientras contesta internet, el botón lo dice y no acepta otro toque. */
+  const wait = async (answer) => {
+    const btn = form.querySelector('.sheet-foot .primary');
+    const label = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = busyLabel;
+    form.querySelector('.error').hidden = true;
+    const r = await answer;
+    if (r?.msg) return done(r.msg, r.undo);
+    btn.disabled = false;
+    btn.innerHTML = label;
+    if (r) showError(r);
+  };
   form.addEventListener('click', (e) => {
     const step = e.target.closest('[data-step]');
     if (step) {
@@ -350,6 +366,12 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
       input.value = Math.max(0, Math.round(n * 10) / 10);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       navigator.vibrate?.(5);
+    }
+    const peek = e.target.closest('[data-peek]');
+    if (peek) {
+      const input = peek.previousElementSibling;
+      input.type = input.type === 'password' ? 'text' : 'password';
+      peek.textContent = input.type === 'password' ? 'Ver' : 'Ocultar';
     }
     const fill = e.target.closest('[data-fill]');
     if (fill) {
@@ -397,13 +419,25 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
   });
   afterOpen?.(form);
   Borrador.conectar(draftKey, form, form.querySelector('.fields'));
+  showSheet();
+}
+function showSheet() {
+  if (dlg.open) return dlg.querySelector('[data-cancel]').focus(); // ya estaba abierta y solo cambió de contenido
   dlg.showModal();
   history.pushState({ sheet: true }, '');
+}
+/** Cierra la hoja, guarda, vuelve a pintar y avisa. */
+function finish(msg, undo) {
+  closeSheet();
+  save();
+  render();
+  if (msg) savedToast(msg, I.check, undo);
 }
 // Atrás cierra la hoja en vez de cambiar la sección de atrás.
 addEventListener('popstate', () => closeSheet());
 dlg.addEventListener('close', () => {
   if (history.state?.sheet) history.back();
+  Google.paint();
 });
 dlg.addEventListener('click', (e) => {
   if (e.target === dlg) closeSheet();
@@ -672,6 +706,396 @@ function replaceForm(v, c) {
       bumpOdometer(v, values.km, values.date);
     },
   });
+}
+
+// ───────────────────────── Copia en Google ─────────────────────────
+const phoneName = () => {
+  const ua = navigator.userAgent;
+  const kind = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : 'Computadora';
+  return `${kind} ${uid().slice(0, 4)}`;
+};
+
+/** "hoy, 10:42" · "ayer, 18:05" · "el 20 dic 2026, 09:12" */
+function when(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hour = d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const days = L.daysBetween(L.todayISO(d), L.todayISO());
+  return `${days <= 0 ? 'hoy' : days === 1 ? 'ayer' : `el ${fdate(L.todayISO(d))}`}, ${hour}`;
+}
+
+const describe = (v) => {
+  const s = L.summary(v);
+  return `${km(s.km)} y ${plural(s.services, 'servicio', 'servicios')}`;
+};
+
+/**
+ * Primero se guarda en el teléfono y después se manda una copia completa a tu hoja (apps-script/Code.gs).
+ * La dirección y la clave viven aparte de los datos: no salen en el respaldo ni están en el repositorio.
+ */
+const Google = (() => {
+  const CFG = 'auto-mantenimiento:google';
+  const OTHER = 'auto-mantenimiento:otra-copia'; // la que no elegiste, por si la necesitas
+  // Con esto no se vuelve a intentar solo: hace falta que corrijas o decidas algo.
+  const STOP = { clave: 'la clave no coincide', sin_clave: 'tu hoja no tiene clave', distinta: 'tu hoja tiene otra copia' };
+  const EXPLAIN = {
+    clave: 'La clave no coincide con la de tu hoja.',
+    sin_clave: 'Tu hoja todavía no tiene clave. Ponla en su menú «Mi auto» y escríbela aquí.',
+    distinta: 'Otro teléfono guardó una copia distinta en tu hoja.',
+    ocupada: 'Tu hoja está ocupada. Intenta otra vez en un minuto.',
+    grande: 'Tus datos ya no caben en la copia.',
+    formato: 'Esa dirección no contestó como tu hoja. Intenta otra vez; si sigue, copia de nuevo la que termina en /exec.',
+    red: 'Tu hoja no contestó. Revisa que la dirección termine en /exec y que el acceso sea «Cualquier persona».',
+  };
+  const FULL = 'Este teléfono ya no tiene espacio para guardar. No cambié nada.';
+  const RETRY = [20e3, 60e3, 180e3, 600e3];
+  const LATE_DAYS = 3;
+
+  const read = (key) => {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  };
+  const write = (key, value) => {
+    try {
+      if (value) localStorage.setItem(key, JSON.stringify(value));
+      else localStorage.removeItem(key);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** url, clave, telefono · base, id, envio, aparte: ver guardar_ en Code.gs · huella, fecha, aviso: lo último copiado · error · desde: cuándo empezó lo pendiente */
+  let g = read(CFG);
+  let running = null;
+  let busy = false;
+  let timer;
+  let tries = 0;
+  let shown = '';
+
+  const mark = () => (vehicle() ? L.fingerprint(JSON.stringify(state)) : '');
+  const pending = () => Boolean(g && vehicle() && mark() !== g.huella);
+  const set = (values) => {
+    Object.assign(g, values);
+    write(CFG, g);
+  };
+  const explain = (error) => (error === 'red' && !navigator.onLine
+    ? 'Sin internet. Conéctate y vuelve a intentar.'
+    : EXPLAIN[error] || 'Tu hoja tuvo un problema. Intenta otra vez; si sigue, revisa que el código esté completo.');
+
+  /** [tono, texto] de cómo va la copia. */
+  function status() {
+    if (!g) return ['brand', 'Sin conectar: tus datos viven solo en este teléfono'];
+    if (busy) return ['brand', 'Buscando la copia de tu hoja…'];
+    if (STOP[g.error]) return ['bad', `Detenida: ${STOP[g.error]}`];
+    if (running) return ['brand', 'Copiando…'];
+    if (pending()) return ['soon', `Cambios por subir${!navigator.onLine ? ' · sin internet' : !g.error ? '' : ['red', 'formato'].includes(g.error) ? ' · tu hoja no contestó' : ' · tu hoja tuvo un problema'}`];
+    if (!g.fecha) return ['brand', 'Conectada: se llena cuando configures tu auto'];
+    if (g.aviso) return ['soon', `Guardado ${when(g.fecha)}, pero las pestañas para leer no se actualizaron`];
+    return ['ok', `Guardado en Google ${when(g.fecha)}`];
+  }
+
+  /** En Inicio solo avisa si te toca hacer algo o si lleva días sin copiarse. */
+  function noticeText() {
+    if (!g || !vehicle()) return '';
+    if (STOP[g.error]) return `La copia en Google está detenida: ${STOP[g.error]}.`;
+    const days = g.desde && pending() ? Math.floor((Date.now() - g.desde) / 864e5) : 0;
+    return days >= LATE_DAYS ? `Hace ${days} días que no se copia nada a tu hoja de Google.` : '';
+  }
+  function notice() {
+    shown = noticeText();
+    return shown ? `<div class="banner">${I.alert}<span>${shown}</span><button class="btn small" data-action="google-fix">Revisar</button></div>` : '';
+  }
+
+  function paint() {
+    const [tone, text] = status();
+    document.querySelectorAll('[data-google]').forEach((el) => {
+      if (el.textContent !== text) el.textContent = text;
+    });
+    document.querySelectorAll('[data-google-tone]').forEach((el) => {
+      el.className = `${el.dataset.googleTone} ${tone}`;
+    });
+    paintGoogleSheet();
+    if (noticeText() !== shown && currentTab()[0] === 'resumen' && !dlg.open && !confirmDlg.open) render();
+  }
+
+  async function ask(body, { url, clave }) {
+    const stop = new AbortController();
+    const limit = setTimeout(() => stop.abort(), 45e3);
+    try {
+      // La clave va en el cuerpo, nunca en la dirección. «text/plain» evita una pregunta previa que Google no contesta.
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, clave }), signal: stop.signal });
+      const answer = JSON.parse(await res.text());
+      return typeof answer?.ok === 'boolean' ? answer : { ok: false, error: 'formato' };
+    } catch (e) {
+      return { ok: false, error: e instanceof SyntaxError ? 'formato' : 'red' };
+    } finally {
+      clearTimeout(limit);
+    }
+  }
+
+  async function upload() {
+    const { url, clave } = g;
+    const huella = mark();
+    // El mismo nombre en cada intento: si se pierde la respuesta, repetir no crea otra copia.
+    set({ id: g.id || uid(), envio: (g.envio || 0) + 1 });
+    const { base, id, envio, telefono, aparte } = g;
+    const v = vehicle();
+    const r = await ask({ accion: 'guardar', base, id, envio, telefono, aparte, resumen: describe(v), datos: L.plainJSON(JSON.stringify(state)), tablas: L.sheetTables(v) }, g);
+    if (g?.url !== url || g.clave !== clave) return true; // mientras tanto la desconectaste o cambiaste
+    if (r.ok) {
+      set({ base: r.id, id: null, huella, fecha: r.fecha, aviso: r.aviso || '', error: null, desde: mark() === huella ? null : Date.now(), aparte: !aparte && g.aparte });
+      return true;
+    }
+    const stored = read(CFG);
+    if (r.error === 'distinta' && stored?.url === url && stored.base !== base) { // la subió otra pestaña de este teléfono
+      g = stored;
+      return true;
+    }
+    set({ error: r.error });
+    return false;
+  }
+
+  function send() {
+    clearTimeout(timer);
+    if (running || busy || !pending() || STOP[g.error] || !navigator.onLine) return paint();
+    running = upload().catch(() => false).then((ok) => {
+      running = null;
+      tries = ok ? 0 : tries + 1;
+      if (pending() && !STOP[g.error]) timer = setTimeout(send, ok ? 300 : RETRY[Math.min(tries, RETRY.length) - 1]);
+      paint();
+    });
+    paint();
+  }
+
+  /** Al guardar, al volver a la app y al regresar la señal. */
+  function schedule(ms = 1200) {
+    clearTimeout(timer);
+    tries = 0;
+    if (g) {
+      const left = pending();
+      if (left !== Boolean(g.desde)) set({ desde: left ? Date.now() : null });
+      if (left && !STOP[g.error]) timer = setTimeout(send, ms);
+    }
+    paint();
+  }
+
+  /**
+   * Deja `data` en este teléfono, `other` como la copia de reserva y `config` como la conexión.
+   * Todo o nada: si no hay espacio, queda como estaba.
+   */
+  function replace(data, other, config, msg, canUndo = false) {
+    const before = { data: state, other: read(OTHER), g };
+    if (!(write(OTHER, other) && write(KEY, data) && write(CFG, config))) {
+      write(OTHER, before.other);
+      write(KEY, before.data);
+      write(CFG, before.g);
+      return FULL;
+    }
+    const { base } = config;
+    if (data !== state) ui.animate = true;
+    state = data;
+    g = config;
+    const undo = () => {
+      state = before.data;
+      // Si en estos segundos ya se subió, tu hoja se queda con esa copia y la de antes va en otra fila.
+      if (g) g = before.g && (g.base === base ? { ...before.g, id: g.id || before.g.id, envio: g.envio } : { ...g, aparte: true });
+      write(CFG, g);
+      write(OTHER, before.other);
+      save();
+      render();
+      savedToast(g ? 'Se quedó lo que tenías' : 'Se quedó lo que tenías, sin conectar');
+    };
+    return { msg, undo: canUndo ? undo : null };
+  }
+
+  /**
+   * Compara este teléfono con la hoja y los deja iguales. `choose`: enseña las dos copias aunque la de la hoja sea la última de este teléfono.
+   * Contesta un texto si algo falló, false si cancelaste, o { msg, undo } si quedó bien.
+   */
+  async function match({ url, clave }, { choose = false, open = () => true } = {}) {
+    busy = true; // que no se suba nada mientras se compara
+    paint();
+    try {
+      await running;
+      const r = await ask({ accion: 'leer' }, { url, clave });
+      if (!open()) return false;
+      if (!r.ok) return explain(r.error);
+      const copy = r.copia;
+      const theirs = (() => {
+        try { return copy?.datos ? normalize(JSON.parse(copy.datos)) : null; } catch { return null; }
+      })();
+      const there = theirs?.vehicles[0];
+      const here = vehicle();
+      const link = (values) => ({ telefono: phoneName(), envio: 0, ...g, url, clave, id: null, error: null, aviso: '', ...values });
+      if (!copy) return replace(state, read(OTHER), link({ base: null, huella: '', fecha: null }), here ? 'Conectada: tu primera copia va en camino' : 'Conectada: tu hoja está vacía');
+      if (!there && !here) return 'La copia de tu hoja está dañada y no se puede recuperar.';
+      if (!there) return replace(state, read(OTHER), link({ base: copy.id, huella: '', aparte: true }), 'Conectada: la copia de tu hoja estaba dañada y va una nueva');
+
+      const fresh = { base: copy.id, huella: '', aparte: true }; // se sube lo de este teléfono, en otra fila
+      const same = { base: copy.id, huella: L.fingerprint(JSON.stringify(theirs)), fecha: copy.fecha, aparte: false };
+      if (mark() === same.huella) return replace(state, read(OTHER), link(copy.atrasada ? fresh : same), 'Tu teléfono y tu hoja tienen lo mismo');
+      if (here && !choose && g && [g.base, g.id].includes(copy.id)) return replace(state, read(OTHER), link({ id: g.id }), 'Conectada: van tus cambios por subir');
+
+      const from = `Se guardó ${when(copy.fecha)}, desde ${String(copy.telefono).split(' ')[0]}.${copy.atrasada ? ' La más reciente está dañada; esta es la anterior.' : ''}`;
+      const pick = here
+        ? await chooseCopy(here, there, from)
+        : (await confirmSheet({ title: 'Recuperar tu auto', text: `En tu hoja hay ${describe(there)}. ${from}`, confirmLabel: 'Recuperar', icon: I.car })) && 'there';
+      if (!pick || !open()) return false;
+      if (pick === 'here') return replace(state, { fecha: copy.fecha, datos: theirs }, link(fresh), 'Se queda la de este teléfono');
+      return replace(theirs, here ? { fecha: new Date().toISOString(), datos: state } : read(OTHER), link(copy.atrasada ? fresh : same), `Recuperé ${describe(there)}`, Boolean(here));
+    } catch {
+      return explain();
+    } finally {
+      busy = false;
+      schedule();
+    }
+  }
+
+  /** Cambia lo de este teléfono por la copia que no elegiste, y al revés. */
+  function swap() {
+    const theirs = normalize(read(OTHER)?.datos);
+    if (!theirs?.vehicles.length) return FULL;
+    return replace(theirs, { fecha: new Date().toISOString(), datos: state }, { ...g, aparte: true }, `Ahora tienes ${describe(theirs.vehicles[0])}`, true);
+  }
+
+  return {
+    status, notice, paint, schedule, send, match, swap, pending,
+    config: () => g,
+    isBusy: () => busy,
+    canSend: () => Boolean(!running && !busy && pending() && navigator.onLine),
+    stopped: () => (g && STOP[g.error] ? g.error : ''),
+    /** Qué pasó y cómo se arregla, si la última copia falló o quedó a medias. */
+    why: () => (g?.error && pending() ? explain(g.error) : g?.aviso || ''),
+    other: () => {
+      const o = read(OTHER);
+      const v = normalize(o?.datos)?.vehicles[0];
+      return v ? { fecha: o.fecha, vehicle: v } : null;
+    },
+    /** La próxima copia va en otra fila: la que ya está en la hoja se conserva. */
+    apart: () => g && set({ aparte: true }),
+    off: () => {
+      clearTimeout(timer);
+      g = null;
+      write(CFG, null);
+      paint();
+    },
+    // Otra pestaña de este teléfono copió, conectó o desconectó.
+    reload: (key) => {
+      if (key !== CFG) return;
+      g = read(CFG);
+      paint();
+    },
+  };
+})();
+
+function chooseCopy(here, there, from) {
+  return new Promise((resolve) => {
+    const card = (value, title, v, extra = '') => {
+      const { last } = L.summary(v);
+      return `<button class="copy-card" value="${value}"><b>${title}</b><span>${describe(v)}</span><small>${last ? `Lo último que anotaste es del ${fdate(last)}.` : 'Sin registros.'} ${extra}</small></button>`;
+    };
+    confirmDlg.innerHTML = `<form method="dialog" class="confirm">
+      <span class="confirm-ic soon">${I.cloud}</span>
+      <h2>Elegir qué copia se queda</h2><p>Este teléfono y tu hoja no tienen lo mismo.</p>
+      <div class="copies">${card('here', 'La de este teléfono', here)}${card('there', 'La de tu hoja', there, esc(from))}</div>
+      <p>La otra queda guardada, por si la necesitas.</p>
+      <button class="btn ghost wide" value="" autofocus>Cancelar</button></form>`;
+    confirmDlg.addEventListener('close', () => resolve(confirmDlg.returnValue), { once: true });
+    confirmDlg.returnValue = '';
+    confirmDlg.showModal();
+  });
+}
+
+const GOOGLE_STEPS = 'https://github.com/urouno/app-auto/blob/main/apps-script/LEEME.md';
+const sheetIs = (el) => dlg.open && !dlg.classList.contains('closing') && dlg.contains(el);
+const keyFails = () => ['clave', 'sin_clave'].includes(Google.stopped());
+
+function googleForm() {
+  const now = Google.config();
+  openForm({
+    title: !vehicle() ? 'Recuperar de Google' : now ? 'Cambiar dirección o clave' : 'Conectar con Google',
+    icon: I.cloud,
+    intro: keyFails() ? Google.why() : vehicle() ? 'Cada cambio que guardes se copia solo a tu hoja.' : 'Conecta tu hoja y te digo qué encontré.',
+    submitLabel: 'Conectar',
+    busyLabel: 'Conectando…',
+    fields: [
+      { name: 'url', label: 'Dirección de tu hoja', type: 'url', required: true, full: true, value: now?.url, placeholder: 'https://script.google.com/…', hint: 'La que termina en /exec.', attrs: 'inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"' },
+      { name: 'clave', label: 'Clave', type: 'password', required: true, full: true, hint: 'La que pusiste en el menú «Mi auto» de tu hoja.' },
+    ],
+    note: `<a class="btn link-btn" href="${GOOGLE_STEPS}" target="_blank" rel="noopener">${I.info}Pasos para crear la hoja</a>`,
+    onSubmit({ url, clave }, form) {
+      if (!/^https:\/\/script\.google\.com\/\S+\/exec$/.test(url)) return 'Pega la dirección completa: empieza con https://script.google.com/ y termina en /exec.';
+      return Google.match({ url, clave }, { open: () => sheetIs(form) });
+    },
+  });
+}
+
+/** Cómo va la copia y lo que puedes hacer con ella. `fix`: empieza de una vez con lo que la detuvo. */
+function googleSheet(fix = false) {
+  if (!Google.config() || !vehicle() || (fix && keyFails())) return googleForm();
+  dlg.innerHTML = `<div class="g-sheet">
+    <div class="grabber" aria-hidden="true"></div>
+    <header class="sheet-head"><span class="sheet-ic">${I.cloud}</span>
+      <div><h2>Copia en Google</h2><p>Cada cambio que guardas se copia solo a tu hoja.</p></div>
+      <button type="button" class="icon-btn" data-cancel aria-label="Cerrar">${I.x}</button></header>
+    <div class="sheet-body"><p role="status" data-google data-google-tone="g-state"></p>
+      <p class="error" role="alert" hidden></p><div data-google-actions></div></div></div>`;
+  const box = dlg.querySelector('.g-sheet');
+  const error = box.querySelector('.error');
+  const done = (r) => {
+    if (r?.msg) return finish(r.msg, r.undo);
+    if (!r) return;
+    error.innerHTML = `${I.alert}<span>${esc(r)}</span>`;
+    error.hidden = false;
+  };
+  const run = {
+    form: googleForm,
+    send: Google.send,
+    bring: async () => done(await Google.match(Google.config(), { choose: true, open: () => sheetIs(box) })),
+    swap: () => done(Google.swap()),
+    async off() {
+      const left = Google.pending() ? ' Lo que falta por subir se queda solo aquí.' : '';
+      if (!(await confirmSheet({ title: 'Desconectar tu hoja', text: `Este teléfono deja de mandar copias.${left} Tu hoja se queda como está y puedes volver a conectarla.`, confirmLabel: 'Desconectar', danger: true, icon: I.cloud }))) return;
+      Google.off();
+      closeSheet();
+      render();
+      toast('Hoja desconectada', I.cloud);
+    },
+  };
+  box.addEventListener('click', (e) => {
+    if (e.target.closest('[data-cancel]')) return closeSheet();
+    const btn = e.target.closest('[data-g]');
+    if (!btn || !sheetIs(box) || Google.isBusy()) return;
+    error.hidden = true;
+    run[btn.dataset.g]();
+  });
+  Google.paint();
+  showSheet();
+  if (fix && Google.stopped()) run.bring();
+}
+
+function paintGoogleSheet() {
+  const box = dlg.querySelector('[data-google-actions]');
+  if (!box || !Google.config()) return;
+  const off = Google.isBusy() ? 'disabled' : '';
+  const stopped = Google.stopped();
+  const main = stopped === 'distinta' ? ['bring', 'Elegir qué copia se queda'] : stopped ? ['form', 'Escribir la clave'] : Google.canSend() && ['send', 'Copiar ahora'];
+  const other = Google.other();
+  const row = (g, icon, title, small, tone = 'brand') => `<li><button type="button" data-g="${g}" ${off}><span class="tile-ic ${tone}">${icon}</span><span><b>${title}</b><small>${small}</small></span>${I.chevron}</button></li>`;
+  const why = Google.why();
+  const html = `${why ? `<p class="note">${I.info}<span>${esc(why)}</span></p>` : ''}
+    ${main ? `<button type="button" class="btn primary wide" data-g="${main[0]}" ${off}>${main[1]}</button>` : ''}
+    <ul class="settings">
+      ${stopped === 'distinta' ? '' : row('bring', I.download, 'Traer la copia de la hoja', 'Te enseño las dos y tú eliges')}
+      ${other ? row('swap', I.refresh, 'Cambiar a la otra copia', `${describe(other.vehicle)} · del ${fdate(L.todayISO(new Date(other.fecha)))}`) : ''}
+      ${row('form', I.edit, 'Cambiar dirección o clave', 'Si las cambiaste en tu hoja')}
+      ${row('off', I.x, 'Desconectar', 'Tu hoja se queda como está', 'bad')}
+    </ul>`;
+  if (box.dataset.html === html) return;
+  const focus = box.contains(document.activeElement) && document.activeElement.dataset.g;
+  box.innerHTML = html;
+  box.dataset.html = html;
+  if (focus) (box.querySelector(`[data-g="${focus}"]`) || dlg.querySelector('[data-cancel]')).focus();
 }
 
 // ───────────────────────── Componentes de vista ─────────────────────────
@@ -1020,6 +1444,7 @@ const FLUID_ICON = [I.oil, I.gear, I.thermo, I.zap, I.battery, I.wiper];
 const THEME_LABEL = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
 
 function viewFicha(v) {
+  const [copyTone, copyText] = Google.status();
   return `
     <section class="spec-hero">
       <div><p class="eyebrow">Ficha técnica</p><h1>Suzuki Ignis</h1><p class="page-sub">2020 · GLX · CVT · 1.2 L</p></div>
@@ -1058,11 +1483,12 @@ function viewFicha(v) {
       <ul class="settings">
         <li><button data-action="veh-edit"><span class="tile-ic brand">${I.user}</span><span><b>Mis datos</b><small>${esc(v.name)}${v.plate ? ` · ${esc(v.plate)}` : ''} · presión recomendada</small></span>${I.chevron}</button></li>
         <li><button data-action="theme"><span class="tile-ic brand">${I.contrast}</span><span><b>Apariencia</b><small>${THEME_LABEL[theme()]}</small></span>${I.chevron}</button></li>
+        <li><button data-action="google"><span data-google-tone="tile-ic" class="tile-ic ${copyTone}">${I.cloud}</span><span><b>Copia en Google</b><small data-google>${copyText}</small></span>${I.chevron}</button></li>
         <li><button data-action="export"><span class="tile-ic brand">${I.download}</span><span><b>Exportar respaldo</b><small>Descarga un archivo con todos tus datos</small></span>${I.chevron}</button></li>
         <li><button data-action="import"><span class="tile-ic brand">${I.upload}</span><span><b>Importar respaldo</b><small>Restaura desde un archivo</small></span>${I.chevron}</button></li>
         <li><button data-action="preset"><span class="tile-ic soon">${I.refresh}</span><span><b>Restablecer valores del Ignis</b><small>Presiones e intervalos de fábrica</small></span>${I.chevron}</button></li>
       </ul>
-      <p class="privacy">${I.shield}Tus datos se guardan sólo en este dispositivo. Sin cuentas, funciona sin conexión.</p>
+      <p class="privacy">${I.shield}${Google.config() ? 'Tus datos se guardan en este dispositivo y en tu hoja de Google.' : 'Tus datos se guardan sólo en este dispositivo. Sin cuentas, funciona sin conexión.'}</p>
     </section>`;
 }
 
@@ -1078,6 +1504,7 @@ function viewWelcome() {
       <li><span class="tile-ic brand">${I.hood}</span><div><b>Guía bajo el cofre</b><small>Ficha técnica, líquidos y puntos de revisión</small></div></li>
     </ul>
     <button class="btn primary xl" data-action="veh-add">Empezar ${I.chevron}</button>
+    <button class="btn link-btn" data-action="google">${I.cloud}Recuperar de Google</button>
     <button class="btn link-btn" data-action="import">${I.upload}Tengo un respaldo</button>
     <p class="privacy">${I.shield}Privado: sin cuentas, tus datos se quedan en tu dispositivo.</p>
   </section>`;
@@ -1164,7 +1591,7 @@ function render() {
   nav.innerHTML = TABS.map(([id, label, icon]) => `<a href="#${id}" ${id === tab[0] ? 'aria-current="page"' : ''}>
     <span class="tab-ic">${icon}${id === 'resumen' && pending ? `<span class="dot" aria-label="${pending} pendientes">${pending}</span>` : ''}</span>
     <span class="tab-label">${label}</span></a>`).join('');
-  app.innerHTML = warn + tab[3](v, today);
+  app.innerHTML = warn + (tab[0] === 'resumen' ? Google.notice() : '') + tab[3](v, today);
   app.classList.toggle('animate', ui.animate);
   if (ui.animate) {
     [...app.children].forEach((el, i) => el.style.setProperty('--i', i));
@@ -1204,6 +1631,7 @@ function importData() {
     if (!data) return toast('El archivo no es un respaldo válido', I.alert, 'bad');
     if (vehicle() && !(await confirmSheet({ title: '¿Reemplazar tus datos?', text: 'Importar reemplazará todos los datos actuales por los del respaldo.', confirmLabel: 'Importar', danger: true, icon: I.upload }))) return;
     state = data;
+    Google.apart(); // la copia de antes de importar se queda en la hoja
     save();
     ui.animate = true;
     render();
@@ -1251,6 +1679,8 @@ const ACTIONS = {
   },
   'ver-atencion': () => document.querySelector('.alerts')?.closest('.card').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }),
   theme: cycleTheme,
+  google: () => googleSheet(),
+  'google-fix': () => googleSheet(true),
   export: exportData,
   import: importData,
 };
@@ -1273,6 +1703,7 @@ addEventListener('storage', (e) => {
     state = load();
     render();
   }
+  Google.reload(e.key);
 });
 
 // Sin internet la app funciona igual; el encabezado lo dice para que se sepa que lo anotado sí se guarda.
@@ -1283,10 +1714,14 @@ function showNet() {
 addEventListener('online', showNet);
 addEventListener('offline', showNet);
 document.addEventListener('visibilitychange', showNet); // al volver a la app
+addEventListener('online', () => Google.schedule(0));
+addEventListener('offline', () => Google.paint());
+document.addEventListener('visibilitychange', () => (document.hidden ? Google.send() : Google.schedule(500)));
 
 applyTheme();
 render();
 showNet();
+Google.schedule();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const anterior = navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});

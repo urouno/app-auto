@@ -1,6 +1,6 @@
 # Mi Ignis · Mantenimiento
 
-Aplicación web para administrar el mantenimiento de un **Suzuki Ignis 2020 GLX CVT** (mercado mexicano). Funciona en el navegador (celular o computadora), sin servidor ni cuentas: los datos se guardan en el propio dispositivo.
+Aplicación web para administrar el mantenimiento de un **Suzuki Ignis 2020 GLX CVT** (mercado mexicano). Funciona en el navegador (celular o computadora), sin servidor ni cuentas: los datos se guardan en el propio dispositivo y, si se conecta, también en una hoja de Google propia.
 
 ## Funciones
 
@@ -9,6 +9,7 @@ Aplicación web para administrar el mantenimiento de un **Suzuki Ignis 2020 GLX 
 - **Consumibles** — intervalos por kilometraje y/o meses (lo que ocurra primero), cálculo del próximo reemplazo, barra de vida útil y estado: *al día*, *próximo* (≤ 1,000 km o ≤ 30 días) o *vencido*. Al registrar un reemplazo se reinicia el contador y queda asentado en la bitácora.
 - **Resumen** — todos los pendientes en una sola pantalla.
 - **Ficha** — ficha técnica del Ignis, líquidos y refacciones, y guía de revisión bajo el cofre sobre la foto del motor.
+- **Copia en Google** (opcional) — cada cambio se copia solo a una hoja propia y se puede recuperar en otro teléfono. Si el teléfono y la hoja tienen datos distintos, pregunta cuál se queda. Pasos en [`apps-script/LEEME.md`](apps-script/LEEME.md).
 - Respaldo con exportar/importar JSON, tema claro/oscuro/automático y uso sin conexión (PWA instalable).
 
 ### Diseño
@@ -50,10 +51,11 @@ El flujo `.github/workflows/pages.yml` ejecuta las pruebas y despliega a GitHub 
 | Archivo | Contenido |
 | --- | --- |
 | `ignis.js` | Datos del Ignis: ficha técnica, líquidos, consumibles, guía del motor |
-| `logic.js` | Cálculos puros: vencimientos, estado de llantas, alertas, salud y gasto mensual |
+| `logic.js` | Cálculos puros: vencimientos, estado de llantas, alertas, salud, gasto mensual y las tablas de la copia en Google |
 | `icons.js` | Iconos e ilustraciones SVG |
 | `icons/` | Logo en PNG para instalar la app (192, 512, maskable, Apple) |
 | `app.js` | Estado (localStorage), formularios y vistas |
 | `styles.css` | Estilos, tema claro/oscuro |
 | `sw.js` | Service worker para uso sin conexión |
-| `tests/` | Pruebas con `node --test` |
+| `apps-script/` | Código de la hoja de Google (`Code.gs`) y cómo instalarlo; no se publica con la app |
+| `tests/` | Pruebas con `node --test`; `hoja-simulada.js` imita a Google para probar `Code.gs` sin internet |
