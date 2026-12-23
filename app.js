@@ -163,13 +163,17 @@ const empty = (icon, title, text, action = '') =>
 // ───────────────────────── Toast y confirmación ─────────────────────────
 const toastEl = document.getElementById('toast');
 let toastTimer;
-function toast(msg, icon = I.check, tone = 'ok') {
-  toastEl.innerHTML = `<span class="toast-ic ${tone}">${icon}</span><span>${esc(msg)}</span>`;
+function toast(msg, icon = I.check, tone = 'ok', undo = null, label = 'Deshacer') {
+  toastEl.innerHTML = `<span class="toast-ic ${tone}">${icon}</span><span>${esc(msg)}</span>${undo ? `<button type="button" class="toast-btn">${label}</button>` : ''}`;
+  toastEl.querySelector('.toast-btn')?.addEventListener('click', () => {
+    toastEl.classList.remove('show');
+    undo();
+  });
   toastEl.classList.remove('show');
   void toastEl.offsetWidth;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), undo || tone === 'bad' ? 6000 : 2600);
 }
 
 const confirmDlg = document.getElementById('confirm');
@@ -228,6 +232,7 @@ function fieldHTML(f) {
     }
   }
   const tag = f.type === 'stepper' || f.type === 'swatches' || f.chips ? 'div' : 'label';
+  if (tag === 'div' && f.type !== 'swatches') input = input.replace(`id="${id}"`, `id="${id}" aria-label="${esc(f.label)}"`);
   return `<${tag} class="field ${f.full || f.type === 'textarea' || f.chips ? 'full' : ''} ${f.area ? `area-${f.area}` : ''}" ${tag === 'label' ? `for="${id}"` : ''}>
     <span class="field-label">${esc(f.label)}</span>${input}${f.hint ? `<small class="hint" data-hint="${f.name}">${f.hint}</small>` : ''}</${tag}>`;
 }
@@ -236,7 +241,39 @@ function fieldHTML(f) {
  * onSubmit(values) devuelve un mensaje de error (string) o nada si todo salió bien.
  * Los campos numéricos vacíos llegan como null.
  */
-function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar', onSubmit, onDelete, toastMsg = 'Guardado', layout, afterOpen }) {
+/* Borrador: si cierras sin guardar, lo escrito vuelve al abrir el mismo formulario, con «Empezar de cero».
+   Si el registro cambió entretanto, el borrador viejo se descarta. */
+const Borrador = (() => {
+  const guardados = {}, activos = new WeakMap(), marca = e => /^(checkbox|radio)$/.test(e.type);
+  const campos = r => [...r.querySelectorAll('input,textarea,select')].filter(e => (e.name || e.id) && !/^(password|file)$/.test(e.type));
+  const id = e => (e.name || e.id) + (e.type === 'radio' ? ':' + e.value : '');
+  const foto = r => Object.fromEntries(campos(r).map(e => [id(e), marca(e) ? e.checked : e.value]));
+  const pon = (r, v) => campos(r).forEach(e => { if (marca(e)) e.checked = v[id(e)]; else e.value = v[id(e)]; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  const anota = ev => {
+    const a = activos.get(ev.currentTarget), f = foto(ev.currentTarget);
+    if (!a || Object.keys(f).join() !== Object.keys(a.base).join()) return;      /* la hoja ya muestra otra cosa */
+    if (JSON.stringify(f) === JSON.stringify(a.base)) delete guardados[a.clave]; else guardados[a.clave] = { base: a.base, foto: f };
+  };
+  return {
+    /* Se llama al terminar de pintar el formulario. `donde`: en qué elemento va el aviso. Contesta true si recuperó algo. */
+    conectar(clave, raiz, donde = raiz) {
+      const base = foto(raiz), g = guardados[clave];
+      if (!activos.has(raiz)) { raiz.addEventListener('input', anota); raiz.addEventListener('change', anota); }
+      activos.set(raiz, { clave, base });
+      if (!g) return false;
+      if (JSON.stringify(g.base) !== JSON.stringify(base)) { delete guardados[clave]; return false; }
+      pon(raiz, g.foto);
+      const p = document.createElement('div'); p.className = 'borrador';
+      p.innerHTML = '<span>Sigues donde te quedaste.</span><button type="button">Empezar de cero</button>';
+      p.querySelector('button').addEventListener('click', ev => { ev.stopPropagation(); delete guardados[clave]; pon(raiz, base); p.remove(); });
+      donde.prepend(p);
+      return true;
+    },
+    olvidar(clave) { delete guardados[clave]; }           /* al guardar o eliminar */
+  };
+})();
+
+function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar', onSubmit, onDelete, deleteName, toastMsg = 'Guardado', layout, afterOpen }) {
   const tireKeys = new Set(L.TIRES.map((t) => t.key));
   const body = layout === 'tires'
     ? `${fields.filter((f) => !tireKeys.has(f.name) && f.type !== 'textarea').map(fieldHTML).join('')}
@@ -260,11 +297,13 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
       </footer>
     </form>`;
   const form = dlg.querySelector('form');
-  const done = (msg) => {
+  const draftKey = JSON.stringify([title, fields.map((f) => f.value)]);
+  const done = (msg, undo) => {
+    Borrador.olvidar(draftKey);
     closeSheet();
     save();
     render();
-    if (msg) toast(saveFailed ? 'No se pudo guardar en este dispositivo' : msg, saveFailed ? I.alert : I.check, saveFailed ? 'bad' : 'ok');
+    if (msg) toast(saveFailed ? 'No se pudo guardar en este dispositivo' : msg, saveFailed ? I.alert : I.check, saveFailed ? 'bad' : 'ok', saveFailed ? null : undo);
   };
   const showError = (msg) => {
     const p = form.querySelector('.error');
@@ -276,6 +315,7 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
   };
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (dlg.classList.contains('closing')) return;       // segundo clic del mismo gesto: ya se guardó
     const missing = fields.find((f) => f.required && !String(form.elements[f.name].value).trim());
     if (missing) {
       form.elements[missing.name].focus();
@@ -325,15 +365,27 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
   if (checked) checked.dispatchEvent(new Event('change', { bubbles: true }));
   form.querySelectorAll('.stepper[data-target] input').forEach((inp) => inp.dispatchEvent(new Event('input', { bubbles: true })));
   form.querySelector('[data-cancel]').addEventListener('click', () => closeSheet());
-  form.querySelector('[data-del]')?.addEventListener('click', async () => {
-    if (await confirmSheet({ title: '¿Eliminar este registro?', text: 'Esta acción no se puede deshacer.', confirmLabel: 'Eliminar', danger: true, icon: I.trash })) {
-      onDelete();
-      done('Registro eliminado');
-    }
+  form.querySelector('[data-del]')?.addEventListener('click', () => {
+    const before = JSON.stringify(state);
+    const name = deleteName || 'el registro';
+    onDelete();
+    done(`Se eliminó ${name}`, () => {
+      state = normalize(JSON.parse(before));
+      save();
+      render();
+      toast(`Recuperado: ${name}`);
+    });
   });
   afterOpen?.(form);
+  Borrador.conectar(draftKey, form, form.querySelector('.fields'));
   dlg.showModal();
+  history.pushState({ sheet: true }, '');
 }
+// Atrás cierra la hoja en vez de cambiar la sección de atrás.
+addEventListener('popstate', () => closeSheet());
+dlg.addEventListener('close', () => {
+  if (history.state?.sheet) history.back();
+});
 dlg.addEventListener('click', (e) => {
   if (e.target === dlg) closeSheet();
 });
@@ -417,6 +469,7 @@ function vehicleForm(v) {
 
 function odometerForm(v) {
   const prev = v.odometer ?? 0;
+  let accepted = null;
   openForm({
     title: 'Actualizar kilometraje',
     icon: I.gauge,
@@ -424,6 +477,12 @@ function odometerForm(v) {
     toastMsg: 'Kilometraje actualizado',
     fields: [{ name: 'odometer', label: 'Lectura del odómetro', type: 'number', required: true, value: v.odometer, full: true, big: true, unit: 'km', hint: '&nbsp;' }],
     onSubmit(values) {
+      // Un dedazo aquí mueve todos los avisos por kilometraje: si el número baja o salta mucho, se confirma con un segundo toque.
+      const diff = values.odometer - prev;
+      if (prev && (diff < 0 || diff > 10000) && accepted !== values.odometer) {
+        accepted = values.odometer;
+        return `${km(values.odometer)} ${diff < 0 ? 'es menos que' : `son ${km(diff)} más que`} tu último registro (${km(prev)}). Revísalo; si está bien, toca «Guardar» otra vez.`;
+      }
       v.odometer = values.odometer;
       logOdo(v, values.odometer);
     },
@@ -462,6 +521,7 @@ function tireForm(v, r) {
       else v.tires.push({ id: uid(), ...values });
     },
     onDelete: r && (() => (v.tires = v.tires.filter((x) => x !== r))),
+    deleteName: r && `la lectura del ${fdate(r.date)}`,
   });
 }
 
@@ -491,6 +551,7 @@ function serviceDoneForm(v, s, from) {
       bumpOdometer(v, values.km, values.date);
     },
     onDelete: s && (() => (v.services = v.services.filter((x) => x !== s))),
+    deleteName: s && `«${s.type}»`,
   });
 }
 
@@ -512,6 +573,7 @@ function serviceScheduledForm(v, s) {
       else v.services.push({ id: uid(), status: 'scheduled', ...values });
     },
     onDelete: s && (() => (v.services = v.services.filter((x) => x !== s))),
+    deleteName: s && `«${s.type}»`,
   });
 }
 
@@ -535,6 +597,7 @@ function consumableForm(v, c) {
       else v.consumables.push({ id: uid(), ...values });
     },
     onDelete: c && (() => (v.consumables = v.consumables.filter((x) => x !== c))),
+    deleteName: c && `«${c.name}»`,
   });
 }
 
@@ -649,10 +712,13 @@ function viewResumen(v, today) {
     </section>
 
     <section class="stats">
-      <div class="stat ${overdue ? 'overdue' : alerts.length ? 'soon' : 'ok'}">
-        <span class="stat-ic">${alerts.length ? I.alert : I.shield}</span>
-        <b>${alerts.length || '✓'}</b><small>${alerts.length ? (alerts.length === 1 ? 'Pendiente' : 'Pendientes') : 'Todo al día'}</small>
-      </div>
+      ${alerts.length ? `<button type="button" class="stat ${overdue ? 'overdue' : 'soon'}" data-action="ver-atencion">
+        <span class="stat-ic">${I.alert}</span>
+        <b>${alerts.length}</b><small>${alerts.length === 1 ? 'Pendiente' : 'Pendientes'}</small>
+      </button>` : `<div class="stat ok">
+        <span class="stat-ic">${I.shield}</span>
+        <b>✓</b><small>Todo al día</small>
+      </div>`}
       <a class="stat" href="#consumibles">
         <span class="stat-ic">${next ? (next.kind === 'service' ? serviceIcon(next.title) : consIcon(next.title)) : I.flag}</span>
         <b>${next ? shortLeft(next) : '—'}</b><small>${next ? esc(next.title) : 'Sin próximos'}</small>
@@ -1107,6 +1173,7 @@ const ACTIONS = {
     const li = highlightPin(id);
     if (el.classList.contains('pin')) li?.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' });
   },
+  'ver-atencion': () => document.querySelector('.alerts')?.closest('.card').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }),
   theme: cycleTheme,
   export: exportData,
   import: importData,
@@ -1129,4 +1196,10 @@ addEventListener('storage', (e) => {
 
 applyTheme();
 render();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const anterior = navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (anterior) toast('Hay una versión nueva', I.check, 'ok', () => location.reload(), 'Actualizar');
+  });
+}

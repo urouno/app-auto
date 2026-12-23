@@ -1,26 +1,28 @@
-// Red primero; si no hay conexión se sirve la copia en caché (uso sin conexión).
-const CACHE = 'auto-mantenimiento-v4';
+// Abre siempre con la copia guardada: al instante, con buena señal, mala o ninguna. Cada versión se descarga completa
+// en su propia copia y la app avisa cuando ya está. Sin subir el número de CACHE, los teléfonos no ven los cambios.
+const CACHE = 'auto-mantenimiento-v5';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'ignis.js', 'icons.js', 'motor.jpg', 'icon.svg', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
+  // Solo las versiones viejas de esta app: las demás de urouno.github.io guardan su copia en el mismo lugar
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('auto-mantenimiento-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok) caches.open(CACHE).then((c) => c.put(e.request, res.clone()));
-        return res.clone();
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true })),
-  );
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    const copia = await c.match(e.request.mode === 'navigate' ? 'index.html' : e.request, { ignoreSearch: true });
+    if (copia) return copia;
+    const res = await fetch(e.request);
+    if (res.ok) await c.put(e.request, res.clone());
+    return res;
+  })());
 });
