@@ -166,3 +166,61 @@ export function projectDate(kmLeft, rate, today) {
   const t = new Date(Date.UTC(y, m - 1, d) + Math.round(kmLeft / rate) * 864e5);
   return t.toISOString().slice(0, 10);
 }
+
+// ───────── Copia en Google ─────────
+
+/** Huella corta de un texto: con una letra distinta ya es otra. Dice si hay algo nuevo que copiar. */
+export function fingerprint(text) {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `${text.length.toString(36)}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+
+/** El mismo JSON escrito solo con letras básicas: ninguna celda parte un acento o un emoji. */
+export const plainJSON = (json) => json.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/** Lo que distingue a una copia de otra: kilometraje, servicios hechos y fecha de lo último anotado. */
+export function summary(vehicle) {
+  const done = vehicle.services.filter((s) => s.status === 'done');
+  const last = [...done, ...vehicle.tires, ...vehicle.odoLog].reduce((d, x) => (x?.date > d ? x.date : d), '');
+  return { km: vehicle.odometer ?? null, services: done.length, last };
+}
+
+/** Las pestañas para leer en la hoja, de lo más nuevo a lo más viejo. */
+export function sheetTables(vehicle) {
+  const newest = (list) => [...list].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const notes = ['Notas', 'texto'];
+  return [
+    { nombre: 'Kilometraje', columnas: [['Fecha', 'fecha'], ['Kilometraje', 'numero']], filas: newest(vehicle.odoLog).map((p) => [p.date, p.km]) },
+    {
+      nombre: 'Presión',
+      columnas: [['Fecha', 'fecha'], ...TIRES.map((t) => [`${t.label} (psi)`, 'decimal']), notes],
+      filas: newest(vehicle.tires).map((r) => [r.date, ...TIRES.map((t) => r[t.key]), r.notes]),
+    },
+    {
+      nombre: 'Servicios',
+      columnas: [['Fecha', 'fecha'], ['Servicio', 'texto'], ['Kilometraje', 'numero'], ['Costo', 'dinero'], ['Taller', 'texto'], notes],
+      filas: newest(vehicle.services.filter((s) => s.status === 'done')).map((s) => [s.date, s.type, s.km, s.cost, s.shop, s.notes]),
+    },
+    {
+      nombre: 'Programados',
+      columnas: [['Servicio', 'texto'], ['Fecha', 'fecha'], ['Al llegar a (km)', 'numero'], notes],
+      filas: vehicle.services.filter((s) => s.status === 'scheduled').map((s) => [s.type, s.dueDate, s.dueKm, s.notes]),
+    },
+    {
+      nombre: 'Consumibles',
+      columnas: [['Consumible', 'texto'], ['Último cambio', 'fecha'], ['A los (km)', 'numero'], ['Cada (km)', 'numero'], ['Cada (meses)', 'numero'], ['Próximo (km)', 'numero'], ['Próxima fecha', 'fecha'], notes],
+      filas: vehicle.consumables.map((c) => {
+        const { dueKm, dueDate } = consumableDue(c);
+        return [c.name, c.lastDate, c.lastKm, c.intervalKm, c.intervalMonths, dueKm, dueDate, c.notes];
+      }),
+    },
+  ];
+}
