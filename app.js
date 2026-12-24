@@ -195,6 +195,12 @@ function confirmSheet({ title, text, confirmLabel = 'Continuar', danger = false,
   });
 }
 
+// Aviso después de guardar: si no cupo, lo dice en vez de anunciar que salió bien.
+function savedToast(msg, icon = I.check, undo = null) {
+  if (saveFailed) return toast('No se pudo guardar en este dispositivo', I.alert, 'bad');
+  toast(msg, icon, 'ok', undo);
+}
+
 // ───────────────────────── Formularios (hoja inferior) ─────────────────────────
 const dlg = document.getElementById('dialog');
 
@@ -307,7 +313,7 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
     closeSheet();
     save();
     render();
-    if (msg) toast(saveFailed ? 'No se pudo guardar en este dispositivo' : msg, saveFailed ? I.alert : I.check, saveFailed ? 'bad' : 'ok', saveFailed ? null : undo);
+    if (msg) savedToast(msg, I.check, undo);
   };
   const showError = (msg) => {
     const p = form.querySelector('.error');
@@ -386,7 +392,7 @@ function openForm({ title, intro, icon = I.edit, fields, submitLabel = 'Guardar'
       state = normalize(JSON.parse(before));
       save();
       render();
-      toast(`Recuperado: ${name}`);
+      savedToast(`Recuperado: ${name}`);
     });
   });
   afterOpen?.(form);
@@ -1201,7 +1207,7 @@ function importData() {
     save();
     ui.animate = true;
     render();
-    toast('Respaldo importado', I.upload);
+    savedToast('Respaldo importado', I.upload);
   });
   input.click();
 }
@@ -1222,7 +1228,7 @@ const ACTIONS = {
     applyIgnisPreset(v);
     save();
     render();
-    toast('Valores del Ignis restablecidos', I.refresh);
+    savedToast('Valores del Ignis restablecidos', I.refresh);
   },
   odometer: (v) => odometerForm(v),
   'tire-add': (v) => tireForm(v),
