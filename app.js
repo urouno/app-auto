@@ -332,9 +332,6 @@ function openForm({ title, intro, icon = I.edit, fields, note = '', submitLabel 
     const p = form.querySelector('.error');
     p.innerHTML = `${I.alert}<span>${esc(msg)}</span>`;
     p.hidden = false;
-    p.classList.remove('shake');
-    void p.offsetWidth;
-    p.classList.add('shake');
     p.scrollIntoView({ block: 'nearest' });
   };
   form.addEventListener('submit', (e) => {
@@ -445,13 +442,24 @@ function finish(msg, undo) {
   if (msg) savedToast(msg, I.check, undo);
 }
 // Atrás cierra la hoja en vez de cambiar la sección de atrás.
-addEventListener('popstate', () => closeSheet());
+let backing = false; // el «atrás» que pide la propia hoja al cerrarse no debe cerrar la siguiente
+history.scrollRestoration = 'manual'; // al cerrar una hoja, la pantalla se queda donde estaba
+addEventListener('popstate', () => {
+  if (backing) backing = false;
+  else closeSheet();
+});
 dlg.addEventListener('close', () => {
-  if (history.state?.sheet) history.back();
+  Object.assign(dlg.style, { transform: '', transition: '' });
+  if (history.state?.sheet) {
+    backing = true;
+    history.back();
+  }
   Google.paint();
 });
 dlg.addEventListener('click', (e) => {
-  if (e.target === dlg) closeSheet();
+  // Solo fuera de la hoja: al arrastrar o tocar la cabecera, el toque también llega a nombre de la hoja.
+  const r = dlg.getBoundingClientRect();
+  if (e.target === dlg && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) closeSheet();
 });
 
 /** En celular, la hoja se cierra arrastrándola hacia abajo desde la cabecera. */
@@ -459,7 +467,7 @@ dlg.addEventListener('click', (e) => {
   let y0 = null;
   let dy = 0;
   d.addEventListener('pointerdown', (e) => {
-    if (!matchMedia('(max-width: 640px)').matches || !e.target.closest('.grabber, .sheet-head') || e.target.closest('button')) return;
+    if (y0 != null || d.classList.contains('closing') || !matchMedia('(max-width: 640px)').matches || !e.target.closest('.grabber, .sheet-head') || e.target.closest('button')) return;
     y0 = e.clientY;
     dy = 0;
     d.style.transition = 'none';
@@ -473,18 +481,9 @@ dlg.addEventListener('click', (e) => {
   const end = () => {
     if (y0 == null) return;
     y0 = null;
+    if (dy > 110) return closeSheet(d); // sigue bajando desde donde la soltaste
     d.style.transition = 'transform .25s cubic-bezier(.2, .8, .2, 1)';
-    const reset = () => Object.assign(d.style, { transform: '', transition: '' });
-    if (dy > 110) {
-      d.style.transform = 'translateY(100%)';
-      setTimeout(() => {
-        d.close();
-        reset();
-      }, 230);
-    } else {
-      d.style.transform = '';
-      setTimeout(reset, 260);
-    }
+    d.style.transform = '';
   };
   d.addEventListener('pointerup', end);
   d.addEventListener('pointercancel', end);
@@ -596,7 +595,9 @@ function odometerForm(v) {
       };
       input.addEventListener('input', upd);
       upd();
-      requestAnimationFrame(() => input.select());
+      // En el teléfono, enfocar mientras la hoja sube la hace brincar: ahí se enfoca al tocar, con el número ya seleccionado.
+      input.addEventListener('focus', () => requestAnimationFrame(() => input.select()));
+      if (matchMedia('(pointer: fine)').matches) requestAnimationFrame(() => input.focus({ preventScroll: true }));
     },
   });
 }
@@ -1195,14 +1196,14 @@ function viewResumen(v, today) {
     <section class="hero">
       <div class="hero-mid">
         <div class="hero-car">${CAR_SIDE}</div>
-        ${ring(health.score / 100, { size: 84, stroke: 7, cls: `health-ring ${HEALTH_TONE[health.level]}`, inner: `<b data-count="${health.score}">${health.score}</b><small>salud</small>` })}
+        ${ring(health.score / 100, { size: 84, stroke: 7, cls: `health-ring ${HEALTH_TONE[health.level]}`, inner: `<b>${health.score}</b><small>salud</small>` })}
       </div>
       <div><h1>${HEALTH_LABEL[health.level]}</h1><p class="page-sub">${esc(about)}</p></div>
     </section>
 
     <section class="card act">
       <button class="odo" data-action="odometer">
-        <span class="odo-txt"><span><b data-count="${v.odometer ?? 0}">${nf.format(v.odometer ?? 0)}</b> km</span>${guess ? `<small>Hoy irías en ≈ ${km(guess)}</small>` : ''}</span>
+        <span class="odo-txt"><span><b>${nf.format(v.odometer ?? 0)}</b> km</span>${guess ? `<small>Hoy irías en ≈ ${km(guess)}</small>` : ''}</span>
         <span class="odo-cta">Actualizar ${I.chevron}</span>
       </button>
       <div class="quick">
@@ -1326,7 +1327,7 @@ function viewBitacora(v, today) {
       ${scheduled.length ? `<ul class="sched">${scheduled.map((i) => `<li class="sched-item ${i.status}">
           <button class="sched-main" data-action="sched-edit" data-id="${i.id}">
             <span class="tile-ic ${i.status}">${serviceIcon(i.title)}</span>
-            <span class="sched-txt"><b>${esc(i.title)}</b><small>${esc(dueWhen(i))}</small></span>
+            <span class="sched-txt"><b>${esc(i.title)}</b><small>${i.status === 'overdue' ? 'Vencido · ' : ''}${esc(dueWhen(i))}</small></span>
             <span class="up-left ${i.status}">${shortLeft(i)}</span>
           </button>
           <button class="btn small ${i.status === 'ok' ? 'ghost' : 'primary'}" data-action="sched-done" data-id="${i.id}">${I.check}Realizado</button></li>`).join('')}</ul>`
@@ -1533,19 +1534,6 @@ const app = document.getElementById('app');
 const nav = document.getElementById('nav');
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function countUp(el) {
-  const to = Number(el.dataset.count);
-  if (!to || reduceMotion()) return;
-  const t0 = performance.now();
-  const dur = 400;
-  const step = (t) => {
-    const p = Math.max(0, Math.min(1, (t - t0) / dur)); // el primer cuadro puede traer una hora anterior a t0
-    el.textContent = nf.format(Math.round(to * (1 - (1 - p) ** 3)));
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
 let paintTimer;
 /** En la bienvenida, el auto va mostrando los colores disponibles. */
 function cyclePaint(el) {
@@ -1575,27 +1563,38 @@ function render() {
   document.documentElement.style.setProperty('--paint', paintOf(v)[2]);
   const tab = currentTab();
   const pending = alertList(v, today).length;
-  nav.innerHTML = TABS.map(([id, label, icon]) => `<a href="#${id}" ${id === tab[0] ? 'aria-current="page"' : ''}>
-    <span class="tab-ic">${icon}${id === 'resumen' && pending ? `<span class="dot" aria-label="${pending} pendientes">${pending}</span>` : ''}</span>
-    <span class="tab-label">${label}</span></a>`).join('');
+  paintNav(tab[0], pending);
+  const filters = app.querySelector('.filters')?.scrollLeft || 0;
   app.innerHTML = warn + (tab[0] === 'resumen' ? Google.notice() : '') + tab[3](v, today);
-  app.classList.toggle('animate', ui.animate);
+  if (filters && app.querySelector('.filters')) app.querySelector('.filters').scrollLeft = filters;
   if (ui.animate) {
-    [...app.children].forEach((el, i) => el.style.setProperty('--i', i));
-    app.querySelectorAll('[data-count]').forEach(countUp);
     ui.animate = false;
+    // Un solo fundido corto y sin desplazar nada: varias animaciones a la vez tiemblan en el teléfono.
+    if (!reduceMotion()) app.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
   }
+}
+
+/** La barra se crea una vez; después solo cambia lo marcado y el número, para que no parpadee. */
+function paintNav(current, pending) {
+  if (!nav.children.length) {
+    nav.innerHTML = TABS.map(([id, label, icon]) => `<a href="#${id}"><span class="tab-ic">${icon}${id === 'resumen' ? '<span class="dot" hidden></span>' : ''}</span>
+      <span class="tab-label">${label}</span></a>`).join('');
+  }
+  for (const a of nav.children) {
+    if (a.hash === `#${current}`) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  const dot = nav.querySelector('.dot');
+  dot.hidden = !pending;
+  dot.textContent = pending;
+  dot.setAttribute('aria-label', plural(pending, 'pendiente', 'pendientes'));
 }
 
 function navigate() {
   ui.animate = true;
   ui.consOpen.clear();
-  const go = () => {
-    render();
-    scrollTo(0, 0);
-  };
-  if (document.startViewTransition && !reduceMotion()) document.startViewTransition(go);
-  else go();
+  render();
+  scrollTo(0, 0);
 }
 
 function exportData() {
@@ -1627,9 +1626,8 @@ function importData() {
   input.click();
 }
 
-/** Un punto a la vez: abre su explicación, cierra las demás y lo marca en la foto. */
+/** Desde la foto, un punto a la vez: abre su explicación y cierra las demás. La marca en la foto sigue a lo que esté abierto. */
 function highlightPin(i) {
-  app.querySelectorAll('.pin:not(.static)').forEach((el) => el.classList.toggle('active', el.dataset.id === String(i)));
   app.querySelectorAll('[data-pin]').forEach((el) => { el.open = el.dataset.pin === String(i); });
   return app.querySelector(`#pin-${i}`);
 }
@@ -1675,8 +1673,7 @@ app.addEventListener('click', (e) => {
 app.addEventListener('toggle', (e) => {
   const id = e.target.dataset.cons;
   const pin = e.target.dataset.pin;
-  if (pin && e.target.open) highlightPin(pin);
-  else if (pin) app.querySelector(`.pin[data-id="${pin}"]`)?.classList.remove('active');
+  if (pin) app.querySelector(`.pin[data-id="${pin}"]`)?.classList.toggle('active', e.target.open);
   if ('more' in e.target.dataset) ui.moreOpen = e.target.open;
   if (id) ui.consOpen[e.target.open ? 'add' : 'delete'](id);
 }, true);
