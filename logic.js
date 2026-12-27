@@ -167,6 +167,20 @@ export function projectDate(kmLeft, rate, today) {
   return t.toISOString().slice(0, 10);
 }
 
+/**
+ * Kilometraje que marcaría hoy el tablero a `rate` km/día desde la última lectura, a la decena.
+ * null si no hay ritmo, si la lectura es de esta semana o si apenas cambiaría. Sólo es una sugerencia: no mueve los avisos.
+ */
+export function estimateOdometer(vehicle, rate, today) {
+  if (!rate || vehicle.odometer == null) return null;
+  const last = [...(vehicle.odoLog || []), ...(vehicle.services || []).filter((s) => s.status === 'done' && s.km != null)]
+    .reduce((d, p) => (p.date > d ? p.date : d), '');
+  const days = last ? daysBetween(last, today) : 0;
+  if (days < 7) return null;
+  const guess = Math.round((vehicle.odometer + rate * days) / 10) * 10;
+  return guess - vehicle.odometer >= 50 ? guess : null;
+}
+
 // ───────── Copia en Google ─────────
 
 /** Huella corta de un texto: con una letra distinta ya es otra. Dice si hay algo nuevo que copiar. */

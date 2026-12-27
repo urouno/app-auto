@@ -101,3 +101,12 @@ test('kmRate y projectDate', () => {
   assert.equal(L.projectDate(-5, 40, '2026-11-15'), null);
   assert.equal(L.projectDate(400, null, '2026-11-15'), null);
 });
+
+test('estimateOdometer: sugiere a tu ritmo y calla si no hace falta', () => {
+  const v = { odometer: 47350, odoLog: [{ date: '2026-12-01', km: 47350 }], services: [{ status: 'scheduled', dueDate: '2027-02-01' }] };
+  assert.equal(L.estimateOdometer(v, 40, '2026-12-21'), 48150);
+  assert.equal(L.estimateOdometer(v, 40, '2026-12-05'), null);
+  assert.equal(L.estimateOdometer(v, 1, '2026-12-21'), null);
+  assert.equal(L.estimateOdometer(v, null, '2026-12-21'), null);
+  assert.equal(L.estimateOdometer({ ...v, services: [{ status: 'done', date: '2026-12-18', km: 47000 }] }, 40, '2026-12-21'), null);
+});

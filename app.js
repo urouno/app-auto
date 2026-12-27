@@ -72,7 +72,7 @@ const rateOf = (v) => L.kmRate([...v.services.filter((s) => s.status === 'done')
 const paintOf = (v) => PAINTS.find((p) => p[0] === v?.color) || PAINTS[0];
 
 /** Estado sólo de la interfaz (no se guarda). */
-const ui = { consFilter: 'all', consOpen: new Set(), animate: true };
+const ui = { consFilter: 'all', consOpen: new Set(), moreOpen: false, animate: true };
 
 const SERVICE_TYPES = IGNIS.SERVICE_TYPES;
 const MODEL = 'Suzuki Ignis 2020 · GLX CVT';
@@ -114,6 +114,7 @@ function shortLeft(i) {
   const useKm = i.kmLeft != null && (i.daysLeft == null || kmDays < i.daysLeft);
   if (useKm) return km(Math.abs(i.kmLeft));
   if (i.daysLeft === 0) return 'Hoy';
+  if (Math.abs(i.daysLeft) >= 90) return plural(Math.round(Math.abs(i.daysLeft) / 30.4), 'mes', 'meses');
   return plural(Math.abs(i.daysLeft), 'día', 'días');
 }
 
@@ -129,6 +130,15 @@ function kmEta(i, today) {
   if (!currentRate || i.kmLeft == null || i.kmLeft < 0) return '';
   const eta = L.projectDate(i.kmLeft, currentRate, today);
   return eta && (!i.dueDate || eta < i.dueDate) ? fdate(eta) : '';
+}
+
+/** Un solo dato para los renglones: la fecha que toca, o la que resulta a tu ritmo. El detalle completo va al abrir. */
+function whenShort(i, today) {
+  if (i.status === 'unknown') return '';
+  if (i.status === 'overdue') return 'Vencido';
+  const eta = kmEta(i, today);
+  if (eta) return `≈ ${eta}`;
+  return i.dueDate ? fdate(i.dueDate) : `a los ${km(i.dueKm)}`;
 }
 
 function ago(iso, today) {
@@ -153,9 +163,9 @@ function ring(fraction, { size = 56, stroke = 6, cls = '', inner = '' } = {}) {
     </svg><span class="ring-inner">${inner}</span></span>`;
 }
 
-const pageHead = (eyebrow, title, sub, action = '') => `
+const pageHead = (title, sub, action = '') => `
   <header class="page-head">
-    <div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1>${sub ? `<p class="page-sub">${sub}</p>` : ''}</div>${action}
+    <div><h1>${title}</h1>${sub ? `<p class="page-sub">${sub}</p>` : ''}</div>${action}
   </header>`;
 
 const empty = (icon, title, text, action = '') =>
@@ -233,6 +243,7 @@ function fieldHTML(f) {
   } else if (f.type === 'number') {
     input = `<div class="input-wrap ${f.big ? 'big' : ''}"><input ${common} type="number" inputmode="decimal" min="${f.min ?? 0}" step="${f.step ?? 1}"
       value="${esc(val)}" placeholder="${esc(f.placeholder || '')}">${f.unit ? `<span class="unit">${f.unit}</span>` : ''}</div>`;
+    if (f.suggest) input += `<button type="button" class="chip suggest" data-fill="${id}" data-value="${f.suggest.value}">${I.trend}${esc(f.suggest.label)}</button>`;
   } else if (f.type === 'password') {
     input = `<div class="input-wrap secret"><input ${common} type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
       <button type="button" class="peek" data-peek>Ver</button></div>`;
@@ -241,10 +252,10 @@ function fieldHTML(f) {
       placeholder="${esc(f.placeholder || '')}" autocomplete="off">`;
     if (f.chips) {
       input += `<div class="chips-scroll">${f.chips.map((o) => `<button type="button" class="chip ${o === val ? 'active' : ''}"
-        data-fill="${id}" data-value="${esc(o)}">${serviceIcon(o)}${esc(o)}</button>`).join('')}</div>`;
+        data-fill="${id}" data-value="${esc(o)}">${f.chipIcon || serviceIcon(o)}${esc(o)}</button>`).join('')}</div>`;
     }
   }
-  const tag = f.type === 'stepper' || f.type === 'swatches' || f.chips ? 'div' : 'label';
+  const tag = f.type === 'stepper' || f.type === 'swatches' || f.chips || f.suggest ? 'div' : 'label';
   if (tag === 'div' && f.type !== 'swatches') input = input.replace(`id="${id}"`, `id="${id}" aria-label="${esc(f.label)}"`);
   return `<${tag} class="field ${f.full || f.type === 'textarea' || f.chips ? 'full' : ''} ${f.area ? `area-${f.area}` : ''}" ${tag === 'label' ? `for="${id}"` : ''}>
     <span class="field-label">${esc(f.label)}</span>${input}${f.hint ? `<small class="hint" data-hint="${f.name}">${f.hint}</small>` : ''}</${tag}>`;
@@ -545,7 +556,19 @@ function vehicleForm(v) {
   });
 }
 
+/** Lo que has usado antes, primero: los servicios más repetidos y tus últimos talleres. */
+function usualServices(v) {
+  const times = (t) => v.services.filter((s) => s.type === t).length;
+  return [...SERVICE_TYPES].sort((a, b) => times(b) - times(a));
+}
+function shopField(v, value) {
+  const done = v.services.filter((s) => s.status === 'done' && s.shop).sort((a, b) => b.date.localeCompare(a.date));
+  const shops = [...new Set(done.map((s) => s.shop))].slice(0, 4);
+  return { name: 'shop', label: 'Taller', value, placeholder: 'Opcional', ...(shops.length && { chips: shops, chipIcon: I.pin }) };
+}
+
 function odometerForm(v) {
+  const guess = L.estimateOdometer(v, rateOf(v), L.todayISO());
   const prev = v.odometer ?? 0;
   const askKm = kmGuard(v);
   openForm({
@@ -553,7 +576,8 @@ function odometerForm(v) {
     icon: I.gauge,
     intro: `Último registro: ${km(v.odometer)}`,
     toastMsg: 'Kilometraje actualizado',
-    fields: [{ name: 'odometer', label: 'Lectura del odómetro', type: 'number', required: true, value: v.odometer, full: true, big: true, unit: 'km', hint: '&nbsp;' }],
+    fields: [{ name: 'odometer', label: 'Lectura del odómetro', type: 'number', required: true, value: v.odometer, full: true, big: true, unit: 'km', hint: '&nbsp;',
+      suggest: guess && { value: guess, label: `A tu ritmo irías en ≈ ${km(guess)}` } }],
     onSubmit(values) {
       const ask = askKm(values.odometer);
       if (ask) return ask;
@@ -610,11 +634,11 @@ function serviceDoneForm(v, s, from) {
     toastMsg: from ? 'Servicio completado' : s ? 'Servicio actualizado' : 'Servicio registrado',
     submitLabel,
     fields: [
-      { name: 'type', label: 'Servicio', required: true, value: s?.type ?? from?.type, chips: SERVICE_TYPES, full: true, placeholder: 'Elige o escribe' },
+      { name: 'type', label: 'Servicio', required: true, value: s?.type ?? from?.type, chips: usualServices(v), full: true, placeholder: 'Elige o escribe' },
       { name: 'date', label: 'Fecha', type: 'date', required: true, value: s?.date ?? today, max: today },
       { name: 'km', label: 'Kilometraje', type: 'number', value: s?.km ?? v.odometer, unit: 'km' },
-      { name: 'cost', label: 'Costo', type: 'number', step: 0.01, value: s?.cost, unit: 'MXN', placeholder: '0.00' },
-      { name: 'shop', label: 'Taller', value: s?.shop, placeholder: 'Opcional' },
+      { name: 'cost', label: 'Costo', type: 'number', full: v.services.some((x) => x.status === 'done' && x.shop), step: 0.01, value: s?.cost, unit: 'MXN', placeholder: '0.00' },
+      shopField(v, s?.shop),
       { name: 'notes', label: 'Notas', type: 'textarea', value: s?.notes ?? from?.notes },
     ],
     onSubmit(values) {
@@ -640,7 +664,7 @@ function serviceScheduledForm(v, s) {
     intro: 'Te avisamos con lo que ocurra primero: fecha o kilometraje.',
     toastMsg: s ? 'Servicio actualizado' : 'Servicio programado',
     fields: [
-      { name: 'type', label: 'Servicio', required: true, value: s?.type, chips: SERVICE_TYPES, full: true, placeholder: 'Elige o escribe' },
+      { name: 'type', label: 'Servicio', required: true, value: s?.type, chips: usualServices(v), full: true, placeholder: 'Elige o escribe' },
       { name: 'dueDate', label: 'Fecha', type: 'date', value: s?.dueDate },
       { name: 'dueKm', label: 'Al llegar a', type: 'number', value: s?.dueKm, unit: 'km' },
       { name: 'notes', label: 'Notas', type: 'textarea', value: s?.notes },
@@ -693,8 +717,8 @@ function replaceForm(v, c) {
     fields: [
       { name: 'date', label: 'Fecha', type: 'date', required: true, value: today, max: today },
       { name: 'km', label: 'Kilometraje', type: 'number', required: true, value: v.odometer, unit: 'km' },
-      { name: 'cost', label: 'Costo', type: 'number', step: 0.01, unit: 'MXN', placeholder: '0.00' },
-      { name: 'shop', label: 'Taller', placeholder: 'Opcional' },
+      { name: 'cost', label: 'Costo', type: 'number', full: v.services.some((x) => x.status === 'done' && x.shop), step: 0.01, unit: 'MXN', placeholder: '0.00' },
+      shopField(v),
       { name: 'notes', label: 'Notas', type: 'textarea' },
     ],
     onSubmit(values) {
@@ -1107,7 +1131,7 @@ function tireDiagram(v, reading) {
     return `<div class="tp ${st[t.key]}" style="grid-area:${t.key}">
       <span class="tp-label">${t.label}</span>
       <span class="tp-value"><b>${reading ? esc(reading[t.key]) : '—'}</b><small>psi</small></span>
-      <span class="tp-state">${reading ? `${TIRE_LABEL[st[t.key]]}${diff ? ` · ${diff > 0 ? '+' : ''}${nf.format(diff)}` : ''}` : 'Sin dato'}</span>
+      <span class="tp-state">${reading ? `${TIRE_LABEL[st[t.key]]}${diff && st[t.key] !== 'ok' ? ` · ${diff > 0 ? '+' : ''}${nf.format(diff)}` : ''}` : 'Sin dato'}</span>
     </div>`;
   }).join('');
   return `<div class="tire-diagram">${pods}<div class="td-car">${carTop(st)}</div></div>`;
@@ -1145,95 +1169,81 @@ function alertList(v, today) {
 }
 
 // ───────────────────────── Vistas ─────────────────────────
-function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-}
+const HEALTH_TONE = { excellent: 'ok', good: 'ok', fair: 'soon', poor: 'overdue' };
+const ALERTS_SHOWN = 3;
+const alertRow = (a) => `<li><button class="alert-row ${a.level}" data-action="${a.action}" ${a.id ? `data-id="${a.id}"` : ''}>
+  <span class="alert-ic">${a.icon}</span>
+  <span class="alert-txt"><b>${esc(a.title)}</b><small>${esc(a.detail)}</small></span>
+  <span class="chev">${I.chevron}</span></button></li>`;
 
+/** De arriba a abajo: cómo está el auto, qué hacer ahora y qué viene. Lo demás vive en su sección. */
 function viewResumen(v, today) {
   const items = L.dueItems(v, today);
   const alerts = alertList(v, today);
   const health = L.healthScore(v, today);
   const last = L.latestReading(v);
-  const next = items.find((i) => i.status !== 'unknown' && i.status !== 'overdue');
   const year = today.slice(0, 4);
   const spent = L.monthlySpend(v.services, year).reduce((a, b) => a + b, 0);
   const upcoming = items.filter((i) => i.status === 'ok').slice(0, 4);
-  const overdue = alerts.filter((a) => a.level === 'overdue').length;
+  const guess = L.estimateOdometer(v, currentRate, today);
+  const more = alerts.slice(ALERTS_SHOWN);
+  const tires = {};
+  for (const t of L.TIRES) tires[t.key] = last ? L.tireStatus(last[t.key], v[t.axle]) : 'unknown';
+  const about = [v.name, v.plate, currentRate && `≈ ${nf.format(Math.round(currentRate * 30.4))} km/mes`].filter(Boolean).join(' · ');
 
   return `
     <section class="hero">
-      <div class="hero-glow" aria-hidden="true"></div>
-      <div class="hero-top">
-        <div><p class="eyebrow light">${greeting()}</p><h1>${esc(v.name)}</h1><p class="hero-sub">Ignis 2020 · GLX CVT</p>
-          ${currentRate ? `<span class="pace">${I.trend}≈ ${nf.format(Math.round(currentRate * 30.4))} km/mes</span>` : ''}</div>
-        ${v.plate ? `<span class="plate"><small>MÉX</small>${esc(v.plate)}</span>` : ''}
-      </div>
       <div class="hero-mid">
         <div class="hero-car">${CAR_SIDE}</div>
-        <div class="health ${health.level}">
-          ${ring(health.score / 100, { size: 84, stroke: 8, cls: 'health-ring', inner: `<b data-count="${health.score}">${health.score}</b><small>salud</small>` })}
-          <span class="health-label">${HEALTH_LABEL[health.level]}</span>
-        </div>
+        ${ring(health.score / 100, { size: 84, stroke: 7, cls: `health-ring ${HEALTH_TONE[health.level]}`, inner: `<b data-count="${health.score}">${health.score}</b><small>salud</small>` })}
       </div>
+      <div><h1>${HEALTH_LABEL[health.level]}</h1><p class="page-sub">${esc(about)}</p></div>
+    </section>
+
+    <section class="card act">
       <button class="odo" data-action="odometer">
-        <span class="odo-ic">${I.gauge}</span>
-        <span class="odo-txt"><small>Odómetro</small><span><b data-count="${v.odometer ?? 0}">${nf.format(v.odometer ?? 0)}</b> km</span></span>
+        <span class="odo-txt"><span><b data-count="${v.odometer ?? 0}">${nf.format(v.odometer ?? 0)}</b> km</span>${guess ? `<small>Hoy irías en ≈ ${km(guess)}</small>` : ''}</span>
         <span class="odo-cta">Actualizar ${I.chevron}</span>
       </button>
-    </section>
-
-    <section class="stats">
-      ${alerts.length ? `<button type="button" class="stat ${overdue ? 'overdue' : 'soon'}" data-action="ver-atencion">
-        <span class="stat-ic">${I.alert}</span>
-        <b>${alerts.length}</b><small>${alerts.length === 1 ? 'Pendiente' : 'Pendientes'}</small>
-      </button>` : `<div class="stat ok">
-        <span class="stat-ic">${I.shield}</span>
-        <b>✓</b><small>Todo al día</small>
-      </div>`}
-      <a class="stat" href="#consumibles">
-        <span class="stat-ic">${next ? (next.kind === 'service' ? serviceIcon(next.title) : consIcon(next.title)) : I.flag}</span>
-        <b>${next ? shortLeft(next) : '—'}</b><small>${next ? esc(next.title) : 'Sin próximos'}</small>
-      </a>
-      <a class="stat" href="#bitacora">
-        <span class="stat-ic">${I.receipt}</span>
-        <b>${spent ? moneyShort(spent) : '$0'}</b><small>Gasto ${year}</small>
-      </a>
-    </section>
-
-    <section class="quick">
-      ${[['odometer', I.gauge, 'Kilometraje'], ['tire-add', I.tire, 'Presión'], ['svc-add', I.wrench, 'Servicio'], ['sched-add', I.calendar, 'Programar']]
-        .map(([a, ic, l]) => `<button class="quick-btn" data-action="${a}"><span>${ic}</span>${l}</button>`).join('')}
+      <div class="quick">
+        ${[['tire-add', I.tire, 'Presión'], ['svc-add', I.wrench, 'Servicio'], ['sched-add', I.calendar, 'Programar']]
+          .map(([a, ic, l]) => `<button class="quick-btn" data-action="${a}">${ic}${l}</button>`).join('')}
+      </div>
     </section>
 
     <div class="cols">
       <section class="card">
-        <header class="card-head"><h2>Atención</h2>${alerts.length ? `<span class="count ${overdue ? 'overdue' : 'soon'}">${alerts.length}</span>` : ''}</header>
+        <header class="card-head"><h2>Ahora</h2>${alerts.length ? `<span class="muted">${plural(alerts.length, 'pendiente', 'pendientes')}</span>` : ''}</header>
         ${alerts.length
-          ? `<ul class="alerts">${alerts.map((a) => `<li><button class="alert-row ${a.level}" data-action="${a.action}" ${a.id ? `data-id="${a.id}"` : ''}>
-              <span class="alert-ic">${a.icon}</span>
-              <span class="alert-txt"><b>${esc(a.title)}</b><small>${esc(a.detail)}</small></span>
-              <span class="chev">${I.chevron}</span></button></li>`).join('')}</ul>`
-          : empty(I.shield, 'Todo en orden', 'No hay nada pendiente. ¡Buen manejo!')}
-        ${health.untracked ? `<a class="tip" href="#consumibles">${I.info}<span>${plural(health.untracked, 'consumible no tiene', 'consumibles no tienen')} registro. Agrégalo para un diagnóstico completo.</span>${I.chevron}</a>` : ''}
+          ? `<ul class="alerts">${alerts.slice(0, ALERTS_SHOWN).map(alertRow).join('')}</ul>
+            ${more.length ? `<details class="more" data-more ${ui.moreOpen ? 'open' : ''}><summary>${more.length} más ${I.chevron}</summary><ul class="alerts">${more.map(alertRow).join('')}</ul></details>` : ''}`
+          : empty(I.shield, 'Todo en orden', 'No hay nada pendiente.')}
+        ${health.untracked ? `<a class="tip" href="#consumibles"><span>${plural(health.untracked, 'consumible', 'consumibles')} sin registro</span>${I.chevron}</a>` : ''}
       </section>
 
-      <section class="card">
-        <header class="card-head"><h2>Presión de llantas</h2><span class="muted">${last ? `${ago(last.date, today)}` : 'Sin lecturas'}</span></header>
-        ${tireDiagram(v, last)}
-        <button class="btn primary wide" data-action="tire-add">${I.plus}Registrar presión</button>
-      </section>
+      ${upcoming.length ? `<section class="card">
+        <header class="card-head"><h2>Lo que viene</h2><a class="link" href="#consumibles">Ver todo</a></header>
+        <ul class="upcoming">${upcoming.map((i) => {
+          const c = i.kind === 'consumable' ? v.consumables.find((x) => x.id === i.id) : null;
+          const wear = c ? L.consumableWear(c, v.odometer, today) : null;
+          return `<li>${ring(wear == null ? 0 : 1 - wear, { size: 40, stroke: 3, cls: i.status, inner: i.kind === 'service' ? serviceIcon(i.title) : consIcon(i.title) })}
+            <span class="up-txt"><b>${esc(i.title)}</b><small>${esc(whenShort(i, today))}</small></span>
+            <span class="up-left">${shortLeft(i)}</span></li>`;
+        }).join('')}</ul></section>` : ''}
     </div>
 
-    ${upcoming.length ? `<section class="card">
-      <header class="card-head"><h2>Más adelante</h2><a class="link" href="#consumibles">Ver todo ${I.chevron}</a></header>
-      <ul class="upcoming">${upcoming.map((i) => {
-        const c = i.kind === 'consumable' ? v.consumables.find((x) => x.id === i.id) : null;
-        const wear = c ? L.consumableWear(c, v.odometer, today) : null;
-        return `<li>${ring(wear == null ? 0 : 1 - wear, { size: 44, stroke: 4, cls: i.status, inner: i.kind === 'service' ? serviceIcon(i.title) : consIcon(i.title) })}
-          <span class="up-txt"><b>${esc(i.title)}</b><small>${esc(kmEta(i, today) ? `≈ ${kmEta(i, today)} · ${dueWhen(i)}` : dueWhen(i))}</small></span>
-          <span class="up-left">${shortLeft(i)}</span></li>`;
-      }).join('')}</ul></section>` : ''}`;
+    <section class="glance">
+      <a class="card" href="#llantas"><h2>Llantas</h2>
+        <span class="mini-tires"><span class="mini-car">${carTop(tires)}</span>${L.TIRES.map((t) => `<b class="${tires[t.key]}" style="grid-area:${t.key}" aria-label="${t.label}: ${last ? `${esc(last[t.key])} psi, ${TIRE_LABEL[tires[t.key]].toLowerCase()}` : 'sin dato'}">${last ? esc(last[t.key]) : '—'}</b>`).join('')}</span>
+        <small class="muted">${last ? `psi · ${ago(last.date, today)}` : 'Sin lecturas'}</small></a>
+      <a class="card" href="#bitacora"><h2>Gasto ${year}</h2>
+        <b class="glance-num">${moneyShort(spent)}</b>
+        <span class="mini-bars" aria-hidden="true">${(() => {
+          const m = L.monthlySpend(v.services, year);
+          const max = Math.max(...m, 1);
+          return m.map((n) => `<i class="${n ? 'on' : ''}" style="--h:${n ? Math.max(12, (n / max) * 100) : 0}%"></i>`).join('');
+        })()}</span></a>
+    </section>`;
 }
 
 function viewLlantas(v, today) {
@@ -1241,18 +1251,11 @@ function viewLlantas(v, today) {
   const history = [...v.tires].reverse().sort((a, b) => b.date.localeCompare(a.date));
   const series = [...v.tires].sort((a, b) => a.date.localeCompare(b.date)).slice(-8);
   return `
-    ${pageHead('175/60 R16', 'Llantas', last ? `Última medición ${ago(last.date, today)} · ${fdate(last.date)}` : 'Aún no hay mediciones',
+    ${pageHead('Llantas', last ? `Medidas ${ago(last.date, today)}` : 'Aún no hay mediciones',
       `<button class="btn primary" data-action="tire-add">${I.plus}<span>Registrar</span></button>`)}
     <section class="card">
       ${tireDiagram(v, last)}
-      <div class="legend">
-        <span>${chip('ok', `±${L.PRESSURE_OK} psi`)}</span><span>${chip('warn', `±${L.PRESSURE_WARN} psi`)}</span><span>${chip('bad', `> ±${L.PRESSURE_WARN} psi`)}</span>
-      </div>
-      <div class="targets">
-        <div><small>Delanteras</small><b>${esc(v.pressureFront)} <span>psi</span></b></div>
-        <div><small>Traseras</small><b>${esc(v.pressureRear)} <span>psi</span></b></div>
-        <div><small>Revisar cada</small><b>${L.PRESSURE_CHECK_DAYS} <span>días</span></b></div>
-      </div>
+      <p class="muted center">Ideal: <b>${esc(v.pressureFront)}</b> adelante · <b>${esc(v.pressureRear)}</b> atrás · cada ${L.PRESSURE_CHECK_DAYS} días</p>
     </section>
     ${series.length > 1 ? `<section class="card">
       <header class="card-head"><h2>Tendencia</h2><span class="muted">Últimas ${series.length} lecturas</span></header>
@@ -1260,9 +1263,9 @@ function viewLlantas(v, today) {
         const vals = series.map((r) => r[t.key]).filter((x) => x != null);
         const lastVal = vals[vals.length - 1];
         return `<div class="spark-card ${L.tireStatus(lastVal, v[t.axle])}">
-          <div class="spark-head"><small>${t.label}</small><b>${esc(lastVal)}<span> psi</span></b></div>${sparkline(vals, v[t.axle])}</div>`;
+          <div class="spark-head"><small>${t.label}</small><b>${esc(lastVal)}</b></div>${sparkline(vals, v[t.axle])}</div>`;
       }).join('')}</div>
-      <p class="muted small">La franja marca el rango correcto; la línea punteada, la presión recomendada.</p>
+      <p class="muted small">Verde: hasta ±${L.PRESSURE_OK} psi de lo ideal (la franja). Ámbar: hasta ±${L.PRESSURE_WARN}. Rojo: más.</p>
     </section>` : ''}
     <section class="card">
       <header class="card-head"><h2>Historial</h2><span class="muted">${plural(history.length, 'lectura', 'lecturas')}</span></header>
@@ -1297,10 +1300,10 @@ function spendBreakdown(services, year) {
   const rows = [...totals].sort((a, b) => b[1] - a[1]);
   const total = rows.reduce((a, [, n]) => a + n, 0);
   if (!total) return '';
-  return `<div class="breakdown">
-    <div class="stack" role="img" aria-label="Gasto por categoría">${rows.map(([c, n]) => `<i style="flex:${n};background:${c[3]}"></i>`).join('')}</div>
+  return `<details class="breakdown">
+    <summary><span>Por categoría</span>${I.chevron}<span class="stack" role="img" aria-label="Gasto por categoría">${rows.map(([c, n]) => `<i style="flex:${n};background:${c[3]}"></i>`).join('')}</span></summary>
     <ul>${rows.map(([c, n]) => `<li><i style="background:${c[3]}"></i><span>${c[1]}</span><b>${moneyShort(n)}</b><small>${Math.round((n / total) * 100)}%</small></li>`).join('')}</ul>
-  </div>`;
+  </details>`;
 }
 
 function viewBitacora(v, today) {
@@ -1316,8 +1319,20 @@ function viewBitacora(v, today) {
   const byYear = done.reduce((acc, s) => ((acc[s.date.slice(0, 4)] ||= []).push(s), acc), {});
 
   return `
-    ${pageHead('Servicios', 'Bitácora', `${plural(done.length, 'servicio registrado', 'servicios registrados')}`,
+    ${pageHead('Bitácora', `${plural(done.length, 'servicio registrado', 'servicios registrados')}`,
       `<button class="btn primary" data-action="svc-add">${I.plus}<span>Registrar</span></button>`)}
+    <section class="card">
+      <header class="card-head"><h2>Programados</h2><button class="btn ghost small" data-action="sched-add">${I.calendar}Programar</button></header>
+      ${scheduled.length ? `<ul class="sched">${scheduled.map((i) => `<li class="sched-item ${i.status}">
+          <button class="sched-main" data-action="sched-edit" data-id="${i.id}">
+            <span class="tile-ic ${i.status}">${serviceIcon(i.title)}</span>
+            <span class="sched-txt"><b>${esc(i.title)}</b><small>${esc(dueWhen(i))}</small></span>
+            <span class="up-left ${i.status}">${shortLeft(i)}</span>
+          </button>
+          <button class="btn small ${i.status === 'ok' ? 'ghost' : 'primary'}" data-action="sched-done" data-id="${i.id}">${I.check}Realizado</button></li>`).join('')}</ul>`
+        : empty(I.calendar, 'Nada programado', 'Programa la verificación, el próximo servicio o lo que necesites recordar.')}
+    </section>
+
     <section class="card spend">
       <div class="spend-top">
         <div><small class="muted">Gasto en ${year}</small><b class="spend-total">${money(spent) || '$0.00'}</b></div>
@@ -1328,18 +1343,6 @@ function viewBitacora(v, today) {
           <span class="bar-fill" style="--h:${m ? Math.max(6, (m / max) * 100) : 0}%"></span><small>${MONTHS[i]}</small></div>`).join('')}
       </div>
       ${spendBreakdown(v.services, year)}
-    </section>
-
-    <section class="card">
-      <header class="card-head"><h2>Programados</h2><button class="btn ghost small" data-action="sched-add">${I.calendar}Programar</button></header>
-      ${scheduled.length ? `<ul class="sched">${scheduled.map((i) => `<li class="sched-item ${i.status}">
-          <button class="sched-main" data-action="sched-edit" data-id="${i.id}">
-            <span class="tile-ic ${i.status}">${serviceIcon(i.title)}</span>
-            <span class="sched-txt"><b>${esc(i.title)}</b><small>${esc(dueWhen(i))}</small></span>
-            <span class="sched-left"><b>${shortLeft(i)}</b>${chip(i.status)}</span>
-          </button>
-          <button class="btn small ${i.status === 'ok' ? 'ghost' : 'primary'}" data-action="sched-done" data-id="${i.id}">${I.check}Marcar como realizado</button></li>`).join('')}</ul>`
-        : empty(I.calendar, 'Nada programado', 'Programa la verificación, el próximo servicio o lo que necesites recordar.')}
     </section>
 
     <section class="card">
@@ -1385,8 +1388,8 @@ function viewConsumibles(v, today) {
         <dl class="cons-meta">
           <div><dt>Intervalo</dt><dd>${esc(every)}</dd></div>
           <div><dt>${unknown ? 'Último' : 'Próximo'}</dt><dd>${unknown ? 'Sin registro' : esc(dueWhen(i).replace(/^a los /, '').replace(/^el /, ''))}</dd></div>
-          ${kmEta(i, today) ? `<div class="full eta"><dt>Estimado a tu ritmo</dt><dd>${I.trend}≈ ${kmEta(i, today)}</dd></div>` : ''}
-          ${lastTxt ? `<div class="full"><dt>Último cambio</dt><dd>${esc(lastTxt)}</dd></div>` : ''}
+          ${kmEta(i, today) ? `<div class="eta"><dt>A tu ritmo</dt><dd>${I.trend}≈ ${kmEta(i, today)}</dd></div>` : ''}
+          ${lastTxt ? `<div><dt>Último cambio</dt><dd>${esc(lastTxt)}</dd></div>` : ''}
         </dl>
         ${c.notes ? `<p class="cons-notes">${esc(c.notes)}</p>` : ''}`,
       main: unknown
@@ -1394,34 +1397,23 @@ function viewConsumibles(v, today) {
         : `<button class="btn ${i.status === 'ok' ? 'ghost' : 'primary'} wide" data-action="cons-replace" data-id="${c.id}">${I.refresh}Registrar reemplazo</button>`,
     };
   };
-  const consCard = (i) => {
-    const p = consParts(i);
-    return `<article class="cons ${i.status}">
-        <div class="cons-top">
-          ${ring(p.life, { size: 60, stroke: 5, cls: i.status, inner: consIcon(p.c.name) })}
-          <div class="cons-title"><h3>${esc(p.c.name)}</h3>${chip(i.status)}</div>
-          ${p.edit}
-        </div>
-        ${p.info}
-        ${p.main}
-      </article>`;
-  };
   const consRow = (i) => {
     const p = consParts(i);
-    return `<details class="cons-row ${i.status}" data-cons="${p.c.id}" ${ui.consOpen.has(p.c.id) ? 'open' : ''}>
+    const now = i.status === 'overdue' || i.status === 'soon';
+    return `<div class="cons-line ${now ? 'now' : ''}"><details class="cons-row ${i.status}" data-cons="${p.c.id}" ${ui.consOpen.has(p.c.id) ? 'open' : ''}>
         <summary>${ring(p.life, { size: 44, stroke: 4, cls: i.status, inner: consIcon(p.c.name) })}
-          <span class="up-txt"><b>${esc(p.c.name)}</b>${i.status === 'unknown' ? '' : `<small>${esc(dueWhen(i))}</small>`}</span>
+          <span class="up-txt"><b>${esc(p.c.name)}</b>${i.status === 'unknown' ? '' : `<small>${esc(whenShort(i, today))}</small>`}</span>
           ${i.status === 'unknown' ? '' : `<span class="up-left">${shortLeft(i)}</span>`}${I.chevron}</summary>
         <div class="cons-more">${p.info}<div class="cons-actions">${p.main}${p.edit}</div></div>
-      </details>`;
+      </details>${now ? `<button class="icon-btn done" data-action="cons-replace" data-id="${p.c.id}" aria-label="Registrar reemplazo: ${esc(p.c.name)}">${I.check}</button>` : ''}</div>`;
   };
-  // Tarjeta grande solo para lo urgente; lo demás, en renglones que se abren al tocar.
-  const urgent = shown.filter((i) => i.status === 'overdue' || i.status === 'soon');
-  const calm = ['ok', 'unknown'].map((s) => [s, shown.filter((i) => i.status === s)]).filter(([, l]) => l.length)
-    .map(([s, l]) => `<section class="card cons-list"><header class="card-head"><h2>${STATUS_LABEL[s]}</h2><span class="muted">${l.length}</span></header>${l.map(consRow).join('')}</section>`);
+  // Todo en renglones que se abren al tocar; lo urgente va primero y trae a la mano su botón de reemplazo.
+  const groups = [['Por atender', ['overdue', 'soon']], [STATUS_LABEL.ok, ['ok']], [STATUS_LABEL.unknown, ['unknown']]]
+    .map(([label, st]) => [label, shown.filter((i) => st.includes(i.status))]).filter(([, l]) => l.length)
+    .map(([label, l]) => `<section class="card cons-list"><header class="card-head"><h2>${label}</h2><span class="muted">${l.length}</span></header>${l.map(consRow).join('')}</section>`);
 
   return `
-    ${pageHead('Mantenimiento', 'Consumibles', `${plural(counts.ok || 0, 'al día', 'al día')} de ${items.length}`,
+    ${pageHead('Consumibles', `${plural(counts.ok || 0, 'al día', 'al día')} de ${items.length}`,
       `<button class="btn ghost" data-action="cons-add">${I.plus}<span>Agregar</span></button>`)}
     <section class="seg-overview">
       <div class="seg-bar" role="img" aria-label="${Math.round(okShare * 100)}% al día">
@@ -1430,15 +1422,14 @@ function viewConsumibles(v, today) {
       <div class="filters" role="tablist">${filters.map(([id, label, n]) => `<button role="tab" class="filter ${id} ${ui.consFilter === id ? 'active' : ''}"
         aria-selected="${ui.consFilter === id}" data-action="filter" data-id="${id}">${id !== 'all' ? '<i></i>' : ''}${label}<span>${n}</span></button>`).join('')}</div>
     </section>
-    ${shown.length ? `${urgent.length ? `<div class="cons-grid">${urgent.map(consCard).join('')}</div>` : ''}
-      ${calm.length > 1 ? `<div class="cols">${calm.join('')}</div>` : calm.join('')}`
+    ${shown.length ? groups.join('')
     : `<section class="card">${empty(I.drop, 'Sin consumibles', 'Agrega el primero para llevar su control.')}</section>`}`;
 }
 
 const refMark = (ref) => (ref ? '<sup class="ref" title="Dato de referencia: confírmalo">*</sup>' : '');
 const HIGHLIGHTS = [
-  [I.bolt, '82', 'hp', 'Potencia'], [I.torque, '113', 'Nm', 'Torque'], [I.fuel, '20.9', 'km/L', 'Rendimiento'],
-  [I.drop, '32', 'L', 'Tanque'], [I.weight, '895', 'kg', 'Peso'], [I.box, '271', 'L', 'Cajuela'],
+  ['82', 'hp', 'Potencia'], ['113', 'Nm', 'Torque'], ['20.9', 'km/L', 'Rendimiento'],
+  ['32', 'L', 'Tanque'], ['895', 'kg', 'Peso'], ['271', 'L', 'Cajuela'],
 ];
 const FLUID_ICON = [I.oil, I.gear, I.thermo, I.zap, I.battery, I.wiper];
 const THEME_LABEL = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
@@ -1447,25 +1438,22 @@ function viewFicha(v) {
   const [copyTone, copyText] = Google.status();
   return `
     <section class="spec-hero">
-      <div><p class="eyebrow">Ficha técnica</p><h1>Suzuki Ignis</h1><p class="page-sub">2020 · GLX · CVT · 1.2 L</p></div>
+      <div><h1>Suzuki Ignis</h1><p class="page-sub">2020 · GLX · CVT · 1.2 L</p></div>
       <div class="spec-car">${CAR_SIDE}</div>
     </section>
-    <section class="highlights">${HIGHLIGHTS.map(([ic, val, unit, label]) => `<div class="hl"><span class="hl-ic">${ic}</span>
+    <section class="highlights">${HIGHLIGHTS.map(([val, unit, label]) => `<div class="hl">
       <b>${val}<small>${unit}</small></b><span>${label}</span></div>`).join('')}</section>
 
     <section class="card">
-      <header class="card-head"><h2>Especificaciones</h2></header>
-      <div class="accordion">${IGNIS.SPECS.map(([group, rows], gi) => `<details ${gi === 0 ? 'open' : ''}>
-        <summary><span>${group}</span><span class="acc-n">${rows.length}</span>${I.chevron}</summary>
+      <div class="accordion">
+        <details><summary><span>Líquidos y refacciones</span>${I.chevron}</summary>
+          <ul class="fluids">${IGNIS.FLUIDS.map(([k, val, ref], i) => `<li>${FLUID_ICON[i] || I.drop}
+            <div><b>${k}${refMark(ref)}</b><p>${val}</p></div></li>`).join('')}</ul></details>
+        ${IGNIS.SPECS.map(([group, rows]) => `<details>
+        <summary><span>${group}</span>${I.chevron}</summary>
         <dl class="specs">${rows.map(([k, val, ref]) => `<div><dt>${k}</dt><dd>${val}${refMark(ref)}</dd></div>`).join('')}</dl>
       </details>`).join('')}</div>
-    </section>
-
-    <section class="card">
-      <header class="card-head"><h2>Líquidos y refacciones</h2></header>
-      <ul class="fluids">${IGNIS.FLUIDS.map(([k, val, ref], i) => `<li><span class="tile-ic brand">${FLUID_ICON[i] || I.drop}</span>
-        <div><b>${k}${refMark(ref)}</b><p>${val}</p></div></li>`).join('')}</ul>
-      <p class="note">${I.info}<span><b class="ref">*</b> Dato de referencia de catálogos o manuales de otros mercados. Confírmalo con el manual, la etiqueta de la puerta o tu agencia.</span></p>
+      <p class="muted small"><b class="ref">*</b> Dato de referencia: confírmalo con el manual, la etiqueta de la puerta o tu agencia.</p>
     </section>
 
     <section class="card">
@@ -1473,8 +1461,8 @@ function viewFicha(v) {
       <div class="bay"><img src="icons/motor.webp" alt="Motor del Suzuki Ignis con siete puntos de revisión numerados" loading="lazy" width="1280" height="720">
         ${IGNIS.ENGINE_BAY.map((p, i) => `<button class="pin" style="left:${p.x}%;top:${p.y}%" data-action="pin" data-id="${i}" aria-label="${esc(p.title)}">${i + 1}</button>`).join('')}
         <span class="bay-tag">${I.flag}Frente del auto ↓</span></div>
-      <ol class="guide">${IGNIS.ENGINE_BAY.map((p, i) => `<li id="pin-${i}" data-action="pin" data-id="${i}"><span class="pin static">${i + 1}</span>
-        <div><b>${p.title}</b><small>${p.where}</small><p>${p.text}</p></div></li>`).join('')}</ol>
+      <div class="guide">${IGNIS.ENGINE_BAY.map((p, i) => `<details id="pin-${i}" data-pin="${i}"><summary><span class="pin static">${i + 1}</span><b>${p.title}</b>${I.chevron}</summary>
+        <small>${p.where}</small><p>${p.text}</p></details>`).join('')}</div>
       <p class="note">${I.info}<span>${IGNIS.ENGINE_BAY_NOTE}</span></p>
     </section>
 
@@ -1494,8 +1482,7 @@ function viewFicha(v) {
 
 function viewWelcome() {
   return `<section class="welcome">
-    <div class="welcome-art"><div class="hero-glow" aria-hidden="true"></div>${CAR_SIDE}</div>
-    <p class="eyebrow">${MODEL}</p>
+    <div class="welcome-art">${CAR_SIDE}</div>
     <h1>Tu Ignis, siempre a punto.</h1>
     <p class="welcome-lead">Presión de llantas, servicios y consumibles ya configurados para tu auto. Sólo falta el kilometraje.</p>
     <ul class="features">
@@ -1504,8 +1491,8 @@ function viewWelcome() {
       <li><span class="tile-ic brand">${I.hood}</span><div><b>Guía bajo el cofre</b><small>Ficha técnica, líquidos y puntos de revisión</small></div></li>
     </ul>
     <button class="btn primary xl" data-action="veh-add">Empezar ${I.chevron}</button>
-    <button class="btn link-btn" data-action="google">${I.cloud}Recuperar de Google</button>
-    <button class="btn link-btn" data-action="import">${I.upload}Tengo un respaldo</button>
+    <div class="welcome-links"><button class="btn link-btn" data-action="google">${I.cloud}Recuperar de Google</button>
+    <button class="btn link-btn" data-action="import">${I.upload}Tengo un respaldo</button></div>
     <p class="privacy">${I.shield}Privado: sin cuentas, tus datos se quedan en tu dispositivo.</p>
   </section>`;
 }
@@ -1640,12 +1627,11 @@ function importData() {
   input.click();
 }
 
+/** Un punto a la vez: abre su explicación, cierra las demás y lo marca en la foto. */
 function highlightPin(i) {
-  app.querySelectorAll('.pin, .guide li').forEach((el) => el.classList.remove('active'));
-  app.querySelector(`.pin[data-id="${i}"]`)?.classList.add('active');
-  const li = app.querySelector(`#pin-${i}`);
-  li?.classList.add('active');
-  return li;
+  app.querySelectorAll('.pin:not(.static)').forEach((el) => el.classList.toggle('active', el.dataset.id === String(i)));
+  app.querySelectorAll('[data-pin]').forEach((el) => { el.open = el.dataset.pin === String(i); });
+  return app.querySelector(`#pin-${i}`);
 }
 
 const ACTIONS = {
@@ -1673,11 +1659,7 @@ const ACTIONS = {
     ui.consFilter = id;
     render();
   },
-  pin: (v, id, el) => {
-    const li = highlightPin(id);
-    if (el.classList.contains('pin')) li?.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' });
-  },
-  'ver-atencion': () => document.querySelector('.alerts')?.closest('.card').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }),
+  pin: (v, id) => highlightPin(id)?.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'nearest' }),
   theme: cycleTheme,
   google: () => googleSheet(),
   'google-fix': () => googleSheet(true),
@@ -1692,6 +1674,10 @@ app.addEventListener('click', (e) => {
 // Renglones abiertos de Consumibles: siguen abiertos al guardar o filtrar.
 app.addEventListener('toggle', (e) => {
   const id = e.target.dataset.cons;
+  const pin = e.target.dataset.pin;
+  if (pin && e.target.open) highlightPin(pin);
+  else if (pin) app.querySelector(`.pin[data-id="${pin}"]`)?.classList.remove('active');
+  if ('more' in e.target.dataset) ui.moreOpen = e.target.open;
   if (id) ui.consOpen[e.target.open ? 'add' : 'delete'](id);
 }, true);
 document.getElementById('theme-btn').addEventListener('click', cycleTheme);

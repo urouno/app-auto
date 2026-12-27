@@ -14,10 +14,13 @@ Aplicación web para administrar el mantenimiento de un **Suzuki Ignis 2020 GLX 
 
 ### Diseño
 
-- **Inicio** con indicador de salud del auto (0–100), odómetro, accesos rápidos, alertas accionables (un toque abre el formulario correcto) y próximos vencimientos con anillos de vida útil.
-- **Llantas** con vista superior del auto coloreada por estado, gráficas de tendencia por llanta e historial con códigos de color.
-- **Bitácora** con gráfica de gasto mensual, servicios programados con cuenta regresiva y línea de tiempo por año.
-- **Consumibles** con filtros por estado, barra de resumen y tarjetas con anillo de vida útil.
+Menos es más: una idea por bloque, renglones en vez de cajas y color sólo para avisar.
+
+- **Inicio** responde en orden: cómo está el auto (salud 0–100), qué hacer ahora (tres pendientes a la vista, el resto en «más»), qué viene con su fecha estimada, y un vistazo a llantas y gasto. Cada pendiente abre el formulario correcto.
+- **Llantas** con vista superior del auto, gráficas de tendencia e historial; sólo se colorea lo que está fuera de rango.
+- **Bitácora** con lo programado primero, gráfica de gasto mensual (por categoría al abrir) e historial por año.
+- **Consumibles** en renglones que se abren al tocar; lo urgente va arriba con su botón ✓ para registrar el reemplazo.
+- **Sugerencias**: si llevas 7 días o más sin anotar kilometraje, propone el que tocaría a tu ritmo; los servicios que más repites y tus últimos talleres salen primero.
 - **Ritmo de manejo**: con las lecturas del odómetro y los servicios ya registrados estima tus km/mes y proyecta la fecha aproximada de los vencimientos por kilometraje. La bitácora muestra además el gasto por categoría.
 - Color de carrocería opcional para personalizar las ilustraciones. Logo e íconos PNG para la pantalla de inicio (Android e iOS).
 - Formularios como hojas inferiores (se cierran deslizando hacia abajo), con controles +/− para la presión, sugerencias rápidas de servicio, confirmaciones y avisos (toasts). Navegación flotante en celular y barra lateral en escritorio.
